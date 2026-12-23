@@ -362,4 +362,181 @@ ${resolveJs}
   const ok = v => v !== null && v !== undefined && !['unknown', 'unavailable'].includes(v);
   let t = 0, n = 0;
   for (const m of (at('averages', 'averages') || [])) {
-    const v = num(m.average), sur = num(m.out_of) || 20
+    const v = num(m.average), sur = num(m.out_of) || 20;
+    if (v !== null) { t += v * 20 / sur; n++; }
+  }
+  const officielle = num(st('overall_average'));
+  const passee = Object.keys(states).filter(k => k.startsWith(p + 'overall_average_') && num(states[k].state) !== null).sort().pop();
+  const court = k => { const m = k.slice(p.length + 16).match(/^([ts])[a-z]*_(\d+)/); return m ? m[1].toUpperCase() + m[2] : ''; };
+  const fmt = v => v.toFixed(2).replace('.', ',');
+  const moy = officielle !== null ? fmt(officielle) : n ? fmt(t / n) : passee ? fmt(num(states[passee].state)) : '–';
+  const moyLab = officielle === null && !n && passee ? 'Moyenne générale ' + court(passee) : 'Moyenne générale';
+  const prochains = (at('next_day_s_timetable', 'lessons') || []).filter(c => !c.canceled);
+  const premier = prochains.length ? prochains[0] : null;
+  const debut = premier ? premier.start_time : '–';
+  const reveil = premier ? (premier.start_time >= '09:00' ? '07:30' : '06:30') : '–';
+  const jourReveil = premier ? new Date(premier.start_at).toLocaleDateString('fr-FR', { weekday: 'long' }) : '';
+  const infos = ((states[p + 'information_and_surveys'] || {}).attributes || {}).information_and_surveys || [];
+  const nonLues = infos.filter(i => !i.read).length;
+  return variables.css + \`
+    <div style="background:linear-gradient(135deg,#4f46e5,#0ea5e9);color:#fff;padding:22px 20px 18px;border-radius:22px">
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
+        <div style="width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800">\${prenom.charAt(0).toUpperCase()}</div>
+        <div style="flex:1"><div style="font-size:26px;font-weight:800;letter-spacing:-.02em">\${prenom}</div>
+        <div style="opacity:.9">\${ok(st('class')) ? st('class') : ''}\${ok(st('current_period')) ? ' · ' + st('current_period') : ''}\${etablissement ? ' · ' + etablissement : ''}</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+        <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px;text-align:center"><div style="font-size:11px;opacity:.8">\${moyLab}</div><div style="font-size:22px;font-weight:800">\${moy}</div></div>
+        <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px;text-align:center"><div style="font-size:11px;opacity:.8">Réveil \${jourReveil}</div><div style="font-size:22px;font-weight:800">\${reveil}</div></div>
+        <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px;text-align:center"><div style="font-size:11px;opacity:.8">Début cours</div><div style="font-size:22px;font-weight:800">\${debut}</div></div>
+      </div>
+      \${nonLues ? \`<div style="margin-top:12px;background:rgba(255,255,255,.16);border-radius:12px;padding:10px 12px;font-weight:600">📬 \${nonLues} info\${nonLues > 1 ? 's' : ''} non lue\${nonLues > 1 ? 's' : ''}</div>\` : ''}
+    </div>\`;
+]]]`);
+
+    // ── Templates button-card ─────────────────────────────────
+    const buttonCardTemplates = {
+      pronote_core: {
+        show_name: false, show_icon: false, show_state: false,
+        triggers_update: triggers,
+        tap_action: { action: "none" },
+        hold_action: { action: "none" },
+        styles: {
+          grid: [
+            { "grid-template-areas": '"html"' },
+            { "grid-template-columns": "1fr" },
+            { "grid-template-rows": "auto" },
+          ],
+          custom_fields: {
+            html: [
+              { "text-align": "left" },
+              { "justify-self": "stretch" },
+              { "white-space": "normal" },
+              { "font-size": "14px" },
+              { "line-height": "1.35" },
+            ],
+          },
+        },
+        variables: { css: css },
+      },
+      pronote_base: {
+        template: "pronote_core",
+        styles: {
+          card: [
+            { padding: "16px" },
+            { "border-radius": "22px" },
+            { background: "linear-gradient(160deg, rgba(127,127,127,0.10), rgba(127,127,127,0.03))" },
+            { border: "1px solid rgba(127,127,127,0.18)" },
+            { "box-shadow": "0 10px 30px rgba(0,0,0,0.18)" },
+            { cursor: "default" },
+            { "pointer-events": "auto" },
+          ],
+        },
+      },
+      pronote_hero: {
+        template: "pronote_core",
+        styles: {
+          card: [
+            { padding: "0" },
+            { "border-radius": "22px" },
+            { overflow: "hidden" },
+            { border: "none" },
+            { cursor: "default" },
+            { "pointer-events": "auto" },
+          ],
+        },
+      },
+      pronote_tab: {
+        show_name: true, show_icon: false, show_state: false,
+        styles: {
+          card: [
+            { padding: "10px 16px" },
+            { "border-radius": "14px" },
+            { "font-weight": "700" },
+          ],
+          name: [{ "font-size": "14px" }],
+        },
+        state: [{
+          operator: "template",
+          value: "[[[ return entity && entity.state === variables.name || entity.state === name ]]]",
+          styles: {
+            card: [
+              { background: "#0ea5e9" },
+              { color: "#fff" },
+              { "box-shadow": "0 4px 14px rgba(14,165,233,.35)" },
+            ],
+          },
+        }],
+      },
+      pronote_edt: { template: "pronote_base", custom_fields: { html: edtHtml } },
+    };
+
+    // ── Cartes onglets enfants ────────────────────────────────
+    const tabsCards = children.map((child) => ({
+      type: "custom:button-card",
+      template: "pronote_tab",
+      name: child.name,
+      entity: SEL,
+      tap_action: {
+        action: "call-service",
+        service: "select.select_option",
+        service_data: { entity_id: SEL, option: child.name },
+      },
+    }));
+
+    // ── Vues ──────────────────────────────────────────────────
+    const card = (template, html) => ({
+      type: "custom:button-card",
+      template,
+      grid_options: { columns: "full", rows: "auto" },
+      custom_fields: { html },
+    });
+
+    const views = [{
+      title: "Pronote",
+      path: "pronote",
+      icon: "mdi:school",
+      type: "sections",
+      max_columns: 3,
+      sections: [
+        { type: "grid", column_span: 3, cards: tabsCards },
+        { type: "grid", column_span: 3, cards: [card("pronote_hero", heroHtml)] },
+        {
+          type: "grid",
+          cards: [
+            card("pronote_edt", edtHtml),
+            card("pronote_base", cantineHtml),
+            card("pronote_base", evalHtml),
+          ],
+        },
+        {
+          type: "grid",
+          cards: [
+            card("pronote_base", notesHtml),
+            card("pronote_base", moyHtml),
+          ],
+        },
+        {
+          type: "grid",
+          cards: [
+            card("pronote_base", infosHtml),
+            card("pronote_base", vieHtml),
+          ],
+        },
+      ],
+    }];
+
+    return { button_card_templates: buttonCardTemplates, views };
+  }
+}
+
+customElements.define("ll-strategy-dashboard-pronote", PronoteDashboardStrategy);
+
+window.customStrategies = window.customStrategies || [];
+window.customStrategies.push({
+  type: "pronote",
+  strategyType: "dashboard",
+  name: "Pronote Dashboard",
+  description: "Dashboard multi-enfants généré dynamiquement.",
+  documentationURL: "https://github.com/MX10-AC2N/ha-pronote-dashboard",
+});
