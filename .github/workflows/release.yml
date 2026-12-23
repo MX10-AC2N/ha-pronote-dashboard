@@ -1,0 +1,30 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create release
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: "actions/checkout@v4"
+
+      - name: Check manifest version matches tag
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          MANIFEST_VERSION=$(jq -r .version custom_components/pronote_dashboard/manifest.json)
+          if [ "$TAG" != "$MANIFEST_VERSION" ]; then
+            echo "::error::Le tag ($TAG) ne correspond pas à manifest.json ($MANIFEST_VERSION)"
+            exit 1
+          fi
+
+      - name: Release
+        uses: "softprops/action-gh-release@v2"
+        with:
+          generate_release_notes: true
