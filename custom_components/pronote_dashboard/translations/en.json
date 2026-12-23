@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "child": {
+        "title": "Add a child",
+        "description": "Children already configured: {count}. Enter first name, Pronote sensor prefix (e.g. sensor.pronote_dupont_lea_) and school.",
+        "data": {
+          "name": "First name",
+          "prefix": "Sensor prefix",
+          "school": "School (optional)"
+        }
+      },
+      "add_another": {
+        "title": "Configured children",
+        "description": "Children: {children}. Add another child?",
+        "data": {
+          "add_another": "Add another child"
+        }
+      }
+    },
+    "error": {
+      "required": "This field is required",
+      "invalid_prefix": "Prefix must start with sensor. (e.g. sensor.pronote_dupont_lea_)"
+    },
+    "abort": {
+      "already_configured": "Pronote Dashboard is already configured. Use the integration options to manage children."
+    }
+  },
+  "options": {
+    "step": {
+      "menu": {
+        "title": "Manage children",
+        "description": "Current children: {children}",
+        "data": {
+          "action": "Action"
+        }
+      },
+      "add": {
+        "title": "Add a child",
+        "data": {
+          "name": "First name",
+          "prefix": "Sensor prefix",
+          "school": "School (optional)"
+        }
+      },
+      "edit": {
+        "title": "Edit {name}",
+        "data": {
+          "name": "First name",
+          "prefix": "Sensor prefix",
+          "school": "School (optional)"
+        }
+      }
+    },
+    "error": {
+      "required": "This field is required",
+      "invalid_prefix": "Prefix must start with sensor. (e.g. sensor.pronote_dupont_lea_)"
+    }
+  },
+  "entity": {
+    "select": {
+      "child": {
+        "name": "Child"
+      }
+    },
+    "sensor": {
+      "config": {
+        "name": "Configuration"
+      }
+    }
+  }
+}
