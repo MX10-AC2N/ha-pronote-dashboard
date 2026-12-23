@@ -2,6 +2,9 @@
 
 **v2** — Custom integration HACS : configuration multi-enfants 100 % UI, un seul dashboard premium avec **onglets par enfant**.
 
+[![Validate](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml)
+[![Lint](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml)
+
 ## Fonctionnalités
 
 - **Config flow** : ajoutez Léa, Tom, … depuis *Paramètres → Appareils & services*
