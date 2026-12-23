@@ -9,6 +9,7 @@ on:
       - "tests/**/*.py"
       - "pyproject.toml"
       - ".pre-commit-config.yaml"
+  workflow_dispatch: 
 
 permissions:
   contents: write
