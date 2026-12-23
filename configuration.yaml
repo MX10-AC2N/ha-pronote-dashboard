@@ -1,0 +1,8 @@
+lovelace:
+  dashboards:
+    pronote-dashboard:
+      mode: yaml
+      title: Pronote
+      icon: mdi:school
+      show_in_sidebar: true
+      filename: dashboards/pronote_dashboard.yaml
