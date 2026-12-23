@@ -10,11 +10,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
-
-vol.Required(CONF_PREFIX): EntitySelector(
-    EntitySelectorConfig(domain="sensor", integration="pronote")
-)
+from homeassistant.helpers import selector
 
 from .const import (
     CONF_CHILDREN,
@@ -42,9 +38,9 @@ def _child_schema(defaults: dict | None = None) -> vol.Schema:
     d = defaults or {}
     return vol.Schema(
         {
-            vol.Required(CONF_NAME, default=d.get(CONF_NAME, "")): str,
-            vol.Required(CONF_PREFIX, default=d.get(CONF_PREFIX, "sensor.pronote_")): str,
-            vol.Optional(CONF_SCHOOL, default=d.get(CONF_SCHOOL, "")): str,
+            vol.Required(CONF_NAME, default=d.get(CONF_NAME, "")): selector.TextSelector(),
+            vol.Required(CONF_PREFIX, default=d.get(CONF_PREFIX, "sensor.pronote_")): selector.TextSelector(),
+            vol.Optional(CONF_SCHOOL, default=d.get(CONF_SCHOOL, "")): selector.TextSelector(),
         }
     )
 
@@ -84,7 +80,6 @@ class PronoteDashboardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if not prefix.endswith("_"):
                     prefix = prefix + "_"
                 slug = _slugify(name)
-                # Ensure unique slug
                 existing = {c[CONF_SLUG] for c in self._children}
                 base = slug
                 i = 2
@@ -106,9 +101,7 @@ class PronoteDashboardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="child",
             data_schema=_child_schema(),
             errors=errors,
-            description_placeholders={
-                "count": str(len(self._children)),
-            },
+            description_placeholders={"count": str(len(self._children))},
         )
 
     async def async_step_add_another(
@@ -162,7 +155,6 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
             if action == "add":
                 return await self.async_step_add()
             if action == "done":
-                # Persist children in both options and data
                 self.hass.config_entries.async_update_entry(
                     self.entry,
                     data={**self.entry.data, CONF_CHILDREN: self._children},
@@ -262,7 +254,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
                 if not prefix.endswith("_"):
                     prefix += "_"
                 self._children[self._edit_index] = {
-                    CONF_SLUG: child[CONF_SLUG],  # keep slug stable
+                    CONF_SLUG: child[CONF_SLUG],
                     CONF_NAME: name,
                     CONF_PREFIX: prefix,
                     CONF_SCHOOL: school,
