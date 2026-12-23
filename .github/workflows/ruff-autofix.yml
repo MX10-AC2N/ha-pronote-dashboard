@@ -1,0 +1,52 @@
+name: Ruff autofix
+
+on:
+  push:
+    branches-ignore:
+      - main  # évite de polluer main, à adapter
+    paths:
+      - "custom_components/**/*.py"
+      - "tests/**/*.py"
+      - "pyproject.toml"
+      - ".pre-commit-config.yaml"
+
+permissions:
+  contents: write
+
+jobs:
+  autofix:
+    # Skip si le commit vient déjà du bot (évite les boucles)
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Nécessaire pour pousser sur la branche courante
+          ref: ${{ github.head_ref || github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Run ruff check --fix
+        run: ruff check --fix custom_components/ tests/ || true
+
+      - name: Run ruff format
+        run: ruff format custom_components/ tests/ || true
+
+      - name: Commit changes if any
+        run: |
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "style: auto-fix with ruff"
+            git push
+            echo "✅ Changes committed"
+          else
+            echo "✨ Nothing to fix"
+          fi
