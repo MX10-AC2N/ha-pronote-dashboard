@@ -20,6 +20,8 @@ jobs:
         uses: "hacs/action@main"
         with:
           category: "integration"
+          # À retirer une fois le domaine ajouté au dépôt brands
+          ignore: brands
 
   validate-hassfest:
     name: Hassfest Validation
