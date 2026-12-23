@@ -1,4 +1,5 @@
 """Enregistrement de la stratégie de dashboard Pronote."""
+
 from __future__ import annotations
 
 import logging
@@ -16,13 +17,15 @@ STRATEGY_URL = f"{STATIC_URL_PATH}/pronote-dashboard-strategy.js"
 async def async_register_strategy(hass: HomeAssistant) -> None:
     """Enregistre le chemin statique et la ressource Lovelace."""
     try:
-        await hass.http.async_register_static_paths([
-            StaticPathConfig(
-                STATIC_URL_PATH,
-                hass.config.path(STATIC_DIR),
-                cache_headers=False,
-            )
-        ])
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(
+                    STATIC_URL_PATH,
+                    hass.config.path(STATIC_DIR),
+                    cache_headers=False,
+                )
+            ]
+        )
         _LOGGER.info("Pronote dashboard: static path registered")
     except Exception as exc:  # noqa: BLE001
         _LOGGER.warning("Pronote dashboard: static path failed: %s", exc)
@@ -45,14 +48,17 @@ async def async_register_strategy(hass: HomeAssistant) -> None:
                 _LOGGER.info("Pronote dashboard: Lovelace resource already present")
                 return
 
-        await resources.async_create_item({
-            "url": STRATEGY_URL,
-            "type": "module",
-        })
+        await resources.async_create_item(
+            {
+                "url": STRATEGY_URL,
+                "type": "module",
+            }
+        )
         _LOGGER.info("Pronote dashboard: Lovelace resource auto-registered")
     except Exception as exc:  # noqa: BLE001
         _LOGGER.warning(
             "Pronote dashboard: could not auto-register Lovelace resource "
             "(add it manually: url=%s, type=module). Error: %s",
-            STRATEGY_URL, exc,
+            STRATEGY_URL,
+            exc,
         )

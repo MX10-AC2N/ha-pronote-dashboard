@@ -59,19 +59,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _handle_install_dashboard(call: ServiceCall) -> None:
         await hass.async_add_executor_job(_install_dashboard, hass)
 
-    hass.services.async_register(
-        DOMAIN, "install_dashboard", _handle_install_dashboard
-    )
+    hass.services.async_register(DOMAIN, "install_dashboard", _handle_install_dashboard)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     _LOGGER.info(
         "Pronote Dashboard %s ready (%s child(ren))",
         VERSION,
-        len(
-            entry.options.get(CONF_CHILDREN)
-            or entry.data.get(CONF_CHILDREN, [])
-        ),
+        len(entry.options.get(CONF_CHILDREN) or entry.data.get(CONF_CHILDREN, [])),
     )
     return True
 
@@ -123,8 +118,7 @@ def _install_dashboard(hass: HomeAssistant) -> None:
 
     for entry in hass.config_entries.async_entries(DOMAIN):
         children = list(
-            entry.options.get(CONF_CHILDREN)
-            or entry.data.get(CONF_CHILDREN, [])
+            entry.options.get(CONF_CHILDREN) or entry.data.get(CONF_CHILDREN, [])
         )
         break
 

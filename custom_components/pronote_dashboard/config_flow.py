@@ -6,7 +6,6 @@ import re
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
@@ -38,9 +37,15 @@ def _child_schema(defaults: dict | None = None) -> vol.Schema:
     d = defaults or {}
     return vol.Schema(
         {
-            vol.Required(CONF_NAME, default=d.get(CONF_NAME, "")): selector.TextSelector(),
-            vol.Required(CONF_PREFIX, default=d.get(CONF_PREFIX, "sensor.pronote_")): selector.TextSelector(),
-            vol.Optional(CONF_SCHOOL, default=d.get(CONF_SCHOOL, "")): selector.TextSelector(),
+            vol.Required(
+                CONF_NAME, default=d.get(CONF_NAME, "")
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_PREFIX, default=d.get(CONF_PREFIX, "sensor.pronote_")
+            ): selector.TextSelector(),
+            vol.Optional(
+                CONF_SCHOOL, default=d.get(CONF_SCHOOL, "")
+            ): selector.TextSelector(),
         }
     )
 
@@ -118,9 +123,7 @@ class PronoteDashboardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         names = ", ".join(c[CONF_NAME] for c in self._children)
         return self.async_show_form(
             step_id="add_another",
-            data_schema=vol.Schema(
-                {vol.Required("add_another", default=False): bool}
-            ),
+            data_schema=vol.Schema({vol.Required("add_another", default=False): bool}),
             description_placeholders={"children": names},
         )
 
@@ -137,9 +140,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
 
     def __init__(self, entry: config_entries.ConfigEntry) -> None:
         self.entry = entry
-        self._children: list[dict[str, str]] = list(
-            entry.data.get(CONF_CHILDREN, [])
-        )
+        self._children: list[dict[str, str]] = list(entry.data.get(CONF_CHILDREN, []))
         self._edit_index: int | None = None
 
     async def async_step_init(
@@ -192,8 +193,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
                 }
             ),
             description_placeholders={
-                "children": ", ".join(c[CONF_NAME] for c in self._children)
-                or "(aucun)"
+                "children": ", ".join(c[CONF_NAME] for c in self._children) or "(aucun)"
             },
         )
 
