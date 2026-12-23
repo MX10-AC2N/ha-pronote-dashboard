@@ -1,5 +1,6 @@
 """Pronote Dashboard integration — multi-child UI config + Lovelace dashboard."""
 
+from .strategy import async_register_strategy
 from __future__ import annotations
 
 import logging
@@ -27,6 +28,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    await async_register_strategy(hass)
     """Set up Pronote Dashboard from a config entry."""
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN]["entry_id"] = entry.entry_id
