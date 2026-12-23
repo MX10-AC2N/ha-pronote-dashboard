@@ -13,12 +13,7 @@ jobs:
       - uses: "actions/setup-python@v5"
         with:
           python-version: "3.13"
-      - name: Install deps
-        run: |
-          pip install \
-            pytest \
-            pytest-asyncio \
-            pytest-homeassistant-custom-component \
-            -r custom_components/pronote_dashboard/requirements_test.txt
+      - name: Install pytest + fixtures Home Assistant
+        run: pip install pytest pytest-asyncio pytest-homeassistant-custom-component
       - name: Run tests
         run: pytest tests/ -v
