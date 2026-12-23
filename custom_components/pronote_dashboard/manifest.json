@@ -1,13 +1,13 @@
 {
   "domain": "pronote_dashboard",
   "name": "Pronote Dashboard",
-  "codeowners": ["@CABESTAN-NET"],
+  "codeowners": ["@MX10-AC2N"],
   "config_flow": true,
   "dependencies": ["lovelace"],
-  "documentation": "https://github.com/CABESTAN-NET/ha-pronote-dashboard",
+  "documentation": "https://github.com/MX10-AC2N/ha-pronote-dashboard",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/CABESTAN-NET/ha-pronote-dashboard/issues",
+  "issue_tracker": "https://github.com/MX10-AC2N/ha-pronote-dashboard/issues",
   "requirements": [],
   "version": "2.0.0"
 }
