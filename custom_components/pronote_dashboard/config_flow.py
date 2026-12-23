@@ -184,7 +184,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
                     vol.Required("action"): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=[
-                                {"value": v, "label": l} for v, l in options
+                                {"value": v, "label": label} for v, label in options
                             ],
                             mode=selector.SelectSelectorMode.LIST,
                         )
