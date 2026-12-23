@@ -3,7 +3,7 @@
   "name": "Pronote Dashboard",
   "codeowners": ["@MX10-AC2N"],
   "config_flow": true,
-  "dependencies": ["lovelace"],
+  "dependencies": ["http", "lovelace"],
   "documentation": "https://github.com/MX10-AC2N/ha-pronote-dashboard",
   "integration_type": "service",
   "iot_class": "local_polling",
