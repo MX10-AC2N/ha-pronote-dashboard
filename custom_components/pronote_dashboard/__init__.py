@@ -86,11 +86,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     return True
 
-
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload when options change."""
+    """Reload and regenerate dashboard when options change."""
     await hass.config_entries.async_reload(entry.entry_id)
-
+    await hass.async_add_executor_job(_install_dashboard, hass)
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
