@@ -1,0 +1,11 @@
+# ruff.toml
+target-version = "py313"
+line-length = 88
+
+[lint]
+select = ["E", "F", "W", "UP", "B", "SIM", "I"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+# __init__ réexporte volontairement PLATFORMS etc.
+"__init__.py" = ["F401"]
