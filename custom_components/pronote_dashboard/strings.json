@@ -1,0 +1,60 @@
+{
+  "config": {
+    "step": {
+      "child": {
+        "title": "Ajouter un enfant",
+        "description": "Enfants déjà configurés : {count}. Renseignez le prénom, le préfixe des capteurs Pronote (ex. sensor.pronote_dupont_lea_) et l'établissement.",
+        "data": {
+          "name": "Prénom",
+          "prefix": "Préfixe des capteurs",
+          "school": "Établissement (optionnel)"
+        }
+      },
+      "add_another": {
+        "title": "Enfants configurés",
+        "description": "Enfants : {children}. Ajouter un autre enfant ?",
+        "data": {
+          "add_another": "Ajouter un autre enfant"
+        }
+      }
+    },
+    "error": {
+      "required": "Ce champ est obligatoire",
+      "invalid_prefix": "Le préfixe doit commencer par sensor. (ex. sensor.pronote_dupont_lea_)"
+    },
+    "abort": {
+      "already_configured": "Pronote Dashboard est déjà configuré. Utilisez les options de l'intégration pour gérer les enfants."
+    }
+  },
+  "options": {
+    "step": {
+      "menu": {
+        "title": "Gérer les enfants",
+        "description": "Enfants actuels : {children}",
+        "data": {
+          "action": "Action"
+        }
+      },
+      "add": {
+        "title": "Ajouter un enfant",
+        "data": {
+          "name": "Prénom",
+          "prefix": "Préfixe des capteurs",
+          "school": "Établissement (optionnel)"
+        }
+      },
+      "edit": {
+        "title": "Modifier {name}",
+        "data": {
+          "name": "Prénom",
+          "prefix": "Préfixe des capteurs",
+          "school": "Établissement (optionnel)"
+        }
+      }
+    },
+    "error": {
+      "required": "Ce champ est obligatoire",
+      "invalid_prefix": "Le préfixe doit commencer par sensor. (ex. sensor.pronote_dupont_lea_)"
+    }
+  }
+}

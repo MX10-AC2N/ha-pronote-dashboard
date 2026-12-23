@@ -1,0 +1,3 @@
+install_dashboard:
+  name: Installer / régénérer le dashboard
+  description: Régénère le fichier YAML du tableau de bord Pronote dans /config/dashboards/ selon les enfants configurés.
