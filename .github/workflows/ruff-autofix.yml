@@ -33,12 +33,20 @@ jobs:
       - name: Install ruff
         run: pip install ruff
 
-      - name: Run ruff check --fix
-        run: ruff check --fix custom_components/ tests/ || true
+      - name: Ruff check --fix
+        run: |
+          ruff check --fix custom_components/ || true
+          if [ -d tests ]; then
+          ruff check --fix tests/ || true
+          fi
 
-      - name: Run ruff format
-        run: ruff format custom_components/ tests/ || true
-
+      - name: Ruff format
+        run: |
+          ruff format custom_components/ || true
+          if [ -d tests ]; then
+          ruff format tests/ || true
+          fi
+          
       - name: Commit changes if any
         run: |
           if [[ -n "$(git status --porcelain)" ]]; then
