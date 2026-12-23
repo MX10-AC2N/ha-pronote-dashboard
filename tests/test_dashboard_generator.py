@@ -1,4 +1,5 @@
 """Tests for the dashboard YAML generator."""
+
 from __future__ import annotations
 
 from custom_components.pronote_dashboard.dashboard_generator import (

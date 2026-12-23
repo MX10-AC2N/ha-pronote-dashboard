@@ -1,4 +1,5 @@
 """Smoke tests for pronote_dashboard."""
+
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
