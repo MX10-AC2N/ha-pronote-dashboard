@@ -6,9 +6,8 @@ import re
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant import config_entries
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
@@ -186,9 +185,7 @@ class PronoteDashboardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         names = ", ".join(c[CONF_NAME] for c in self._children)
         return self.async_show_form(
             step_id="add_another",
-            data_schema=vol.Schema(
-                {vol.Required("add_another", default=False): bool}
-            ),
+            data_schema=vol.Schema({vol.Required("add_another", default=False): bool}),
             description_placeholders={"children": names},
         )
 
@@ -206,8 +203,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
     def __init__(self, entry: config_entries.ConfigEntry) -> None:
         self.entry = entry
         self._children: list[dict[str, str]] = list(
-            entry.options.get(CONF_CHILDREN)
-            or entry.data.get(CONF_CHILDREN, [])
+            entry.options.get(CONF_CHILDREN) or entry.data.get(CONF_CHILDREN, [])
         )
         self._edit_index: int | None = None
 
@@ -246,9 +242,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
             {"value": "done", "label": "✅ Enregistrer"},
         ]
         for i, child in enumerate(self._children):
-            options.append(
-                {"value": f"edit_{i}", "label": f"✏️ {child[CONF_NAME]}"}
-            )
+            options.append({"value": f"edit_{i}", "label": f"✏️ {child[CONF_NAME]}"})
             options.append(
                 {
                     "value": f"remove_{i}",
@@ -269,8 +263,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
                 }
             ),
             description_placeholders={
-                "children": ", ".join(c[CONF_NAME] for c in self._children)
-                or "(aucun)"
+                "children": ", ".join(c[CONF_NAME] for c in self._children) or "(aucun)"
             },
         )
 

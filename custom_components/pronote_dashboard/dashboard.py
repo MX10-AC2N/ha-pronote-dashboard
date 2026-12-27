@@ -7,8 +7,6 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
-
 _LOGGER = logging.getLogger(__name__)
 
 DASHBOARD_URL_PATH = "pronote-dashboard"
@@ -95,8 +93,6 @@ async def _async_set_strategy_config(
     strategy_config = {"strategy": {"type": STRATEGY_TYPE}}
 
     # Path A: per-dashboard config collection (HA storage mode)
-    configs = getattr(lovelace, "dashboards", None)
-    # Some versions expose config via lovelace.get_dashboard / conf
     try:
         # DictStorageCollection style: lovelace._dashboards or similar
         dashboard_obj = None
@@ -108,9 +104,10 @@ async def _async_set_strategy_config(
         if dashboard_obj is not None and hasattr(dashboard_obj, "async_save"):
             # LovelaceDashboard may have .config
             current = getattr(dashboard_obj, "config", None) or {}
-            if isinstance(current, dict) and current.get("strategy", {}).get(
-                "type"
-            ) == STRATEGY_TYPE:
+            if (
+                isinstance(current, dict)
+                and current.get("strategy", {}).get("type") == STRATEGY_TYPE
+            ):
                 _LOGGER.debug("Strategy already set on dashboard")
                 return
             await dashboard_obj.async_save(strategy_config)
@@ -126,7 +123,10 @@ async def _async_set_strategy_config(
         # HA stores strategy dashboards as lovelace_dashboards + lovelace.<url_path>
         store = Store(hass, 1, f"lovelace.{DASHBOARD_URL_PATH}")
         data = await store.async_load()
-        if isinstance(data, dict) and data.get("strategy", {}).get("type") == STRATEGY_TYPE:
+        if (
+            isinstance(data, dict)
+            and data.get("strategy", {}).get("type") == STRATEGY_TYPE
+        ):
             return
         await store.async_save(strategy_config)
         _LOGGER.info(

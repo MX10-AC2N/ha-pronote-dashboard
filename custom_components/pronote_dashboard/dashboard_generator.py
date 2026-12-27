@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from textwrap import dedent
 
-from .const import CONF_NAME, CONF_PREFIX, CONF_SCHOOL, CONF_SLUG
+from .const import CONF_NAME, CONF_PREFIX
 
 
 def generate_dashboard_yaml(
@@ -83,7 +83,7 @@ def generate_dashboard_yaml(
                   const etablissement = child.school || '';
 """
 
-    return f'''# Pronote Dashboard v2 — généré automatiquement par l'intégration
+    return f"""# Pronote Dashboard v2 — généré automatiquement par l'intégration
 # Ne pas éditer à la main : relancez le service pronote_dashboard.install_dashboard
 # après un changement d'enfants.
 #
@@ -548,4 +548,4 @@ views:
                   }}
                   return out;
                 ]]]
-'''
+"""
