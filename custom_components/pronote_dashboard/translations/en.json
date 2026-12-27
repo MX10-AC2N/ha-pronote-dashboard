@@ -3,11 +3,12 @@
     "step": {
       "child": {
         "title": "Add a child",
-        "description": "Children already configured: {count}. Enter first name, Pronote sensor prefix (e.g. sensor.pronote_dupont_lea_) and school.",
+        "description": "Children already configured: {count}. Pick any Pronote sensor for this child (e.g. …_grades) — the prefix is detected automatically.",
         "data": {
           "name": "First name",
-          "prefix": "Sensor prefix",
-          "school": "School (optional)"
+          "sensor_entity": "A Pronote sensor for this child",
+          "school": "School (optional)",
+          "prefix": "Prefix (optional, if auto-detect fails)"
         }
       },
       "add_another": {
@@ -20,10 +21,10 @@
     },
     "error": {
       "required": "This field is required",
-      "invalid_prefix": "Prefix must start with sensor. (e.g. sensor.pronote_dupont_lea_)"
+      "invalid_prefix": "Could not derive prefix. Select a Pronote sensor or type sensor.pronote_xxx_"
     },
     "abort": {
-      "already_configured": "Pronote Dashboard is already configured. Use the integration options to manage children."
+      "already_configured": "Pronote Dashboard is already configured. Use Configure on the integration to manage children."
     }
   },
   "options": {
@@ -31,42 +32,34 @@
       "menu": {
         "title": "Manage children",
         "description": "Current children: {children}",
-        "data": {
-          "action": "Action"
-        }
+        "data": { "action": "Action" }
       },
       "add": {
         "title": "Add a child",
         "data": {
           "name": "First name",
-          "prefix": "Sensor prefix",
-          "school": "School (optional)"
+          "sensor_entity": "A Pronote sensor for this child",
+          "school": "School (optional)",
+          "prefix": "Prefix (optional)"
         }
       },
       "edit": {
         "title": "Edit {name}",
         "data": {
           "name": "First name",
-          "prefix": "Sensor prefix",
-          "school": "School (optional)"
+          "sensor_entity": "A Pronote sensor for this child",
+          "school": "School (optional)",
+          "prefix": "Prefix (optional)"
         }
       }
     },
     "error": {
       "required": "This field is required",
-      "invalid_prefix": "Prefix must start with sensor. (e.g. sensor.pronote_dupont_lea_)"
+      "invalid_prefix": "Could not derive prefix. Select a Pronote sensor or type sensor.pronote_xxx_"
     }
   },
   "entity": {
-    "select": {
-      "child": {
-        "name": "Child"
-      }
-    },
-    "sensor": {
-      "config": {
-        "name": "Configuration"
-      }
-    }
+    "select": { "child": { "name": "Child" } },
+    "sensor": { "config": { "name": "Configuration" } }
   }
 }
