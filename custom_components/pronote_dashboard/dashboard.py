@@ -50,7 +50,11 @@ async def async_ensure_dashboard(hass: HomeAssistant) -> None:
     await collection.async_load()
 
     item = next(
-        (i for i in collection.async_items() if i.get("url_path") == DASHBOARD_URL_PATH),
+        (
+            i
+            for i in collection.async_items()
+            if i.get("url_path") == DASHBOARD_URL_PATH
+        ),
         None,
     )
 
