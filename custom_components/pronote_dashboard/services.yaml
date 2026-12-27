@@ -1,3 +1,5 @@
 install_dashboard:
-  name: Installer / régénérer le dashboard
-  description: Régénère le fichier YAML du tableau de bord Pronote dans /config/dashboards/ selon les enfants configurés.
+  name: Régénérer le dashboard
+  description: >
+    Recrée le dashboard Pronote dans la barre latérale (stratégie Lovelace)
+    et régénère éventuellement le fichier YAML de secours.

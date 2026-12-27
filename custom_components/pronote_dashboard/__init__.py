@@ -1,9 +1,8 @@
-"""Pronote Dashboard integration — multi-child UI config + Lovelace dashboard."""
+"""Pronote Dashboard — multi-enfants, 100 % UI Home Assistant."""
 
 from __future__ import annotations
 
 import logging
-import shutil
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
@@ -12,14 +11,8 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from .const import (
-    CONF_CHILDREN,
-    DASHBOARD_FILENAME,
-    DASHBOARD_URL_PATH,
-    DOMAIN,
-    VERSION,
-)
-from .dashboard_generator import generate_dashboard_yaml
+from .const import CONF_CHILDREN, DOMAIN, VERSION
+from .dashboard import async_ensure_dashboard
 from .strategy import async_register_strategy
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,15 +24,16 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Pronote Dashboard from a config entry."""
-    await async_register_strategy(hass)
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN]["entry_id"] = entry.entry_id
 
-    if CONF_CHILDREN in entry.options:
-        pass
+    # 1) JS strategy + Lovelace resource
+    await async_register_strategy(hass)
 
+    # 2) Entities (select enfant + sensor config)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    # 3) Remember select entity_id
     async def _store_select_id() -> None:
         registry = er.async_get(hass)
         for ent in registry.entities.values():
@@ -54,27 +48,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.async_create_task(_store_select_id())
 
-    await hass.async_add_executor_job(_install_dashboard, hass)
+    # 4) Auto-create sidebar dashboard (strategy) — no configuration.yaml
+    await async_ensure_dashboard(hass)
 
-    async def _handle_install_dashboard(call: ServiceCall) -> None:
-        await hass.async_add_executor_job(_install_dashboard, hass)
+    # 5) Optional: also write YAML copy for power users
+    async def _handle_install_dashboard(_call: ServiceCall) -> None:
+        await hass.async_add_executor_job(_install_yaml_dashboard, hass)
+        await async_ensure_dashboard(hass)
 
-    hass.services.async_register(DOMAIN, "install_dashboard", _handle_install_dashboard)
+    hass.services.async_register(
+        DOMAIN, "install_dashboard", _handle_install_dashboard
+    )
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
-    _LOGGER.info(
-        "Pronote Dashboard %s ready (%s child(ren))",
-        VERSION,
-        len(entry.options.get(CONF_CHILDREN) or entry.data.get(CONF_CHILDREN, [])),
-    )
+    n = len(entry.options.get(CONF_CHILDREN) or entry.data.get(CONF_CHILDREN, []))
+    _LOGGER.info("Pronote Dashboard %s ready (%s child(ren))", VERSION, n)
     return True
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload and regenerate dashboard when options change."""
+    """Reload when options (children list) change."""
     await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_add_executor_job(_install_dashboard, hass)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -87,8 +82,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
-def _install_dashboard(hass: HomeAssistant) -> None:
-    """Generate and write the Lovelace dashboard for configured children."""
+def _install_yaml_dashboard(hass: HomeAssistant) -> None:
+    """Optional fallback: generate a YAML dashboard file."""
+    try:
+        from .dashboard_generator import generate_dashboard_yaml
+    except ImportError:
+        _LOGGER.debug("dashboard_generator not available")
+        return
+
     children: list = []
     select_entity_id = hass.data.get(DOMAIN, {}).get(
         "select_entity_id", "select.pronote_dashboard_enfant"
@@ -100,17 +101,12 @@ def _install_dashboard(hass: HomeAssistant) -> None:
         for ent in registry.entities.values():
             if ent.platform != DOMAIN:
                 continue
-            if (
-                ent.domain == "select"
-                and ent.unique_id
-                and ent.unique_id.endswith("_child")
+            if ent.domain == "select" and ent.unique_id and ent.unique_id.endswith(
+                "_child"
             ):
                 select_entity_id = ent.entity_id
-                hass.data[DOMAIN]["select_entity_id"] = select_entity_id
-            if (
-                ent.domain == "sensor"
-                and ent.unique_id
-                and ent.unique_id.endswith("_config")
+            if ent.domain == "sensor" and ent.unique_id and ent.unique_id.endswith(
+                "_config"
             ):
                 config_entity_id = ent.entity_id
     except Exception as err:  # noqa: BLE001
@@ -123,7 +119,7 @@ def _install_dashboard(hass: HomeAssistant) -> None:
         break
 
     if not children:
-        _LOGGER.warning("No children configured — dashboard not generated")
+        _LOGGER.warning("No children configured — YAML dashboard not generated")
         return
 
     yaml_content = generate_dashboard_yaml(
@@ -131,18 +127,11 @@ def _install_dashboard(hass: HomeAssistant) -> None:
         select_entity_id=select_entity_id,
         config_entity_id=config_entity_id,
     )
-
     dest_dir = Path(hass.config.path("dashboards"))
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / "pronote_dashboard.yaml"
-
     try:
         dest.write_text(yaml_content, encoding="utf-8")
-        _LOGGER.info(
-            "Dashboard generated at %s (%d child/ren). "
-            "Declare it in configuration.yaml (see README).",
-            dest,
-            len(children),
-        )
+        _LOGGER.info("YAML dashboard written to %s", dest)
     except OSError as err:
-        _LOGGER.error("Could not install dashboard: %s", err)
+        _LOGGER.error("Could not write YAML dashboard: %s", err)
