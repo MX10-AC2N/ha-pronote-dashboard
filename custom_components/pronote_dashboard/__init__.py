@@ -56,9 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.async_add_executor_job(_install_yaml_dashboard, hass)
         await async_ensure_dashboard(hass)
 
-    hass.services.async_register(
-        DOMAIN, "install_dashboard", _handle_install_dashboard
-    )
+    hass.services.async_register(DOMAIN, "install_dashboard", _handle_install_dashboard)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
@@ -101,12 +99,16 @@ def _install_yaml_dashboard(hass: HomeAssistant) -> None:
         for ent in registry.entities.values():
             if ent.platform != DOMAIN:
                 continue
-            if ent.domain == "select" and ent.unique_id and ent.unique_id.endswith(
-                "_child"
+            if (
+                ent.domain == "select"
+                and ent.unique_id
+                and ent.unique_id.endswith("_child")
             ):
                 select_entity_id = ent.entity_id
-            if ent.domain == "sensor" and ent.unique_id and ent.unique_id.endswith(
-                "_config"
+            if (
+                ent.domain == "sensor"
+                and ent.unique_id
+                and ent.unique_id.endswith("_config")
             ):
                 config_entity_id = ent.entity_id
     except Exception as err:  # noqa: BLE001
