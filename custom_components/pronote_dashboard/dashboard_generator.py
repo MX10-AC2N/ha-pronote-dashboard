@@ -6,8 +6,6 @@ The primary dashboard is generated at runtime by
 Keep this file for power users who call `pronote_dashboard.install_dashboard`.
 """
 
-
-
 from __future__ import annotations
 
 from textwrap import dedent
