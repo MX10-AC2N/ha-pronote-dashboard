@@ -617,7 +617,30 @@ ${resolveJs}
   }
 }
 
-customElements.define("ll-strategy-dashboard-pronote", PronoteDashboardStrategy);
+// Redéfinit l'élément si Home Assistant a remplacé window.customElements
+// entre-temps (registre scoped). Vérifie périodiquement pendant 30 s.
+(function defineStrategyWhenReady() {
+  const TAG = "ll-strategy-dashboard-pronote";
+
+  const defineIfMissing = () => {
+    if (!customElements.get(TAG)) {
+      try {
+        customElements.define(TAG, PronoteDashboardStrategy);
+      } catch (e) {
+        // Déjà défini dans ce registre entre-temps → on ignore.
+      }
+    }
+  };
+
+  defineIfMissing();
+
+  // Si HA remplace le registre après le premier define, on redéfinit.
+  let tries = 0;
+  const interval = setInterval(() => {
+    defineIfMissing();
+    if (++tries >= 300) clearInterval(interval); // 30 s max
+  }, 100);
+})();
 
 window.customStrategies = window.customStrategies || [];
 window.customStrategies.push({
