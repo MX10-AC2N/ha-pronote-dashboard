@@ -80,12 +80,17 @@ class PronoteChildSelect(SelectEntity, RestoreEntity):
         return self._slug_by_name.get(self._current)
 
     async def async_added_to_hass(self) -> None:
-        last = await self.async_get_last_state()
-        if last and last.state not in ("unknown", "unavailable", None, ""):
-            if last.state in self._attr_options:
-                self._current = last.state
-
         self._rebuild_options()
+
+        last = await self.async_get_last_state()
+        if (
+            last
+            and last.state not in ("unknown", "unavailable", None, "")
+            and last.state in self._attr_options
+        ):
+            self._current = last.state
+            self.async_write_ha_state()
+
         self.hass.data.setdefault(DOMAIN, {})["select_entity_id"] = self.entity_id
 
         @callback
