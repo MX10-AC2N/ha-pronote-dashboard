@@ -48,7 +48,7 @@
 
 1. *Paramètres → Tableaux de bord → Ajouter un tableau de bord*
 2. Choisir une stratégie : `custom:pronote-dashboard-strategy`
-3. Ou appeler le service `pronote_dashboard.install_dashboard` (écrit aussi un YAML optionnel)
+3. Ou appeler le service `pronote_dashboard.install_dashboard`, puis redémarrer
 
 ## Entités
 
@@ -66,8 +66,8 @@ Attributs utiles du sensor de configuration :
 ## Architecture (v2.1)
 
 - **Source de vérité du dashboard** : `www/pronote-dashboard-strategy.js` (stratégie Lovelace)
-- `dashboard_generator.py` = **fallback optionnel** uniquement (service `install_dashboard`)
-- Liste des enfants stockée dans **`entry.options`** (plus dans `data`)
+- Liste des enfants stockée dans **`entry.options`**
+- Aucun fichier YAML de dashboard n’est généré ni requis
 
 ## Crédits
 
