@@ -1,4 +1,12 @@
-"""Generate the Lovelace YAML dashboard for configured children."""
+"""Generate the Lovelace YAML dashboard for configured children.
+
+LEGACY / optional fallback only.
+The primary dashboard is generated at runtime by
+`www/pronote-dashboard-strategy.js` (Lovelace strategy).
+Keep this file for power users who call `pronote_dashboard.install_dashboard`.
+"""
+
+
 
 from __future__ import annotations
 
@@ -22,22 +30,18 @@ def generate_dashboard_yaml(
         "grades",
         "averages",
         "overall_average",
-        "overall_average_trimestre_1",
-        "overall_average_trimestre_2",
-        "overall_average_semestre_1",
-        "grades_trimestre_1",
-        "grades_trimestre_2",
-        "grades_semestre_1",
-        "averages_trimestre_1",
-        "averages_trimestre_2",
-        "averages_semestre_1",
         "evaluations",
         "absences",
         "delays",
+        "punishments",
         "menus",
         "information_and_surveys",
         "class",
         "current_period",
+        "homework",
+        "period_s_homework",
+        "next_alarm",
+        "discussions",
     ]
     triggers: list[str] = [select_entity_id, config_entity_id]
     for child in children:
