@@ -18,23 +18,7 @@ from .const import (
     CONF_SCHOOL,
     CONF_SLUG,
     DOMAIN,
-)
-
-_KNOWN_SUFFIXES = (
-    "today_s_timetable",
-    "next_day_s_timetable",
-    "period_s_timetable",
-    "grades",
-    "averages",
-    "overall_average",
-    "evaluations",
-    "absences",
-    "delays",
-    "menus",
-    "information_and_surveys",
-    "class",
-    "current_period",
-    "homework",
+    KNOWN_SENSOR_SUFFIXES,
 )
 
 
@@ -47,6 +31,8 @@ def _slugify(name: str) -> str:
         ("òóôõö", "o"),
         ("ùúûü", "u"),
         ("ç", "c"),
+        ("ÿ", "y"),
+        ("ñ", "n"),
     ):
         for ch in a:
             slug = slug.replace(ch, b)
@@ -59,15 +45,23 @@ def _prefix_from_entity(entity_id: str) -> str | None:
     if not entity_id.startswith("sensor."):
         return None
     body = entity_id[len("sensor.") :]
-    for suf in sorted(_KNOWN_SUFFIXES, key=len, reverse=True):
+    for suf in sorted(KNOWN_SENSOR_SUFFIXES, key=len, reverse=True):
         if body.endswith("_" + suf):
-            return "sensor." + body[: -len(suf)]
-        if body.endswith(suf) and body[: -len(suf)].endswith("_"):
+            return "sensor." + body[: -(len(suf) + 1)] + "_"
+        if body.endswith(suf) and len(body) > len(suf) and body[-(len(suf) + 1)] == "_":
             return "sensor." + body[: -len(suf)]
     if "pronote" in body:
-        parts = body.rsplit("_", 1)
-        if len(parts) == 2:
-            return "sensor." + parts[0] + "_"
+        # Last resort: strip final segment after last underscore group
+        parts = body.rsplit("_", 2)
+        if len(parts) >= 2:
+            # sensor.pronote_name_firstname_something → keep up to firstname_
+            idx = body.find("pronote_")
+            if idx >= 0:
+                rest = body[idx + len("pronote_") :]
+                # take first two tokens (lastname, firstname) when possible
+                tokens = rest.split("_")
+                if len(tokens) >= 2:
+                    return f"sensor.pronote_{tokens[0]}_{tokens[1]}_"
     return None
 
 
@@ -75,14 +69,12 @@ def _child_schema(defaults: dict | None = None) -> vol.Schema:
     d = defaults or {}
     schema: dict[Any, Any] = {
         vol.Required(CONF_NAME, default=d.get(CONF_NAME, "")): selector.TextSelector(),
-        # Capteur Pronote (recommandé) — le préfixe est dérivé automatiquement
         vol.Optional("sensor_entity"): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", multiple=False)
         ),
         vol.Optional(
             CONF_SCHOOL, default=d.get(CONF_SCHOOL, "")
         ): selector.TextSelector(),
-        # Préfixe manuel si pas de capteur (ou override)
         vol.Optional(
             CONF_PREFIX, default=d.get(CONF_PREFIX, "")
         ): selector.TextSelector(),
@@ -177,9 +169,11 @@ class PronoteDashboardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if user_input.get("add_another"):
                 return await self.async_step_child()
+            # Initial entry: children live in options (source of truth)
             return self.async_create_entry(
                 title="Pronote Dashboard",
-                data={CONF_CHILDREN: self._children},
+                data={},
+                options={CONF_CHILDREN: self._children},
             )
 
         names = ", ".join(c[CONF_NAME] for c in self._children)
@@ -220,10 +214,7 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
             if action == "add":
                 return await self.async_step_add()
             if action == "done":
-                self.hass.config_entries.async_update_entry(
-                    self.entry,
-                    data={**self.entry.data, CONF_CHILDREN: self._children},
-                )
+                # Options only — do not write children back into data
                 return self.async_create_entry(
                     title="",
                     data={CONF_CHILDREN: self._children},

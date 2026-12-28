@@ -304,6 +304,43 @@ ${resolveJs}
   return variables.css + css + '</style>' + radios + panels;
 ]]]`);
 
+    // ── Template : Devoirs ────────────────────────────────────
+    const devoirsHtml = fix(raw`[[[
+${resolveJs}
+  const list = ((states[p + 'homework'] || {}).attributes || {}).homework
+    || ((states[p + 'period_s_homework'] || {}).attributes || {}).homework
+    || [];
+  const iso = d => { try { return String(d).slice(0, 10); } catch(e) { return ''; } };
+  const now = new Date();
+  const ajK = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  const items = list.slice().sort((a, b) => iso(a.date || a.for_date || a.done_date).localeCompare(iso(b.date || b.for_date || b.done_date)));
+  const todo = items.filter(h => !h.done && !h.finished);
+  const done = items.filter(h => h.done || h.finished);
+  let out = variables.css + `<div class="t"><div class="ic" style="background:#db2777"><ha-icon icon="mdi:notebook-edit-outline"></ha-icon></div>Devoirs<span class="droite">${todo.length} à faire</span></div>`;
+  if (!items.length) return out + `<div class="vide">Aucun devoir</div>`;
+  const render = (h) => {
+    const date = iso(h.date || h.for_date || '');
+    const [y, m, d] = date.split('-');
+    const late = date && date < ajK && !h.done && !h.finished;
+    const matiere = h.subject || h.lesson || h.title || 'Devoir';
+    const desc = String(h.description || h.content || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    const court = desc.length > 120 ? desc.slice(0, 120) + '…' : desc;
+    const coul = (h.done || h.finished) ? '#16a34a' : (late ? '#dc2626' : '#db2777');
+    return `<div class="row" style="align-items:flex-start"><div class="grow">
+      <div class="mat">${matiere}${h.to_do_for || h.for ? '' : ''}</div>
+      <div class="sub">${d && m ? d + '/' + m : ''}${late ? ' · en retard' : ''}${h.done || h.finished ? ' · fait' : ''}</div>
+      ${court ? `<div class="sub" style="margin-top:3px">${court}</div>` : ''}
+    </div><span class="pill" style="background:${coul}26;color:${coul}">${h.done || h.finished ? 'fait' : (late ? 'retard' : 'à faire')}</span></div>`;
+  };
+  for (const h of todo.slice(0, 8)) out += render(h);
+  if (todo.length > 8) out += `<div class="sub" style="text-align:center;margin-top:6px">+ ${todo.length - 8} autre(s)</div>`;
+  if (!todo.length && done.length) {
+    out += `<div class="vide">Tout est fait 🎉</div>`;
+    for (const h of done.slice(0, 3)) out += render(h);
+  }
+  return out;
+]]]`);
+
     // ── Template : Informations ───────────────────────────────
     const infosHtml = fix(raw`[[[
 ${resolveJs}
@@ -331,24 +368,30 @@ ${resolveJs}
 ${resolveJs}
   const abs = ((states[p + 'absences'] || {}).attributes || {}).absences || [];
   const ret = ((states[p + 'delays'] || {}).attributes || {}).delays || [];
+  const pun = ((states[p + 'punishments'] || {}).attributes || {}).punishments || [];
   const nonJ = abs.filter(a => !a.justified).length + ret.filter(r => !r.justified).length;
-  const dm = v => { const [y, m, d] = String(v).slice(0, 10).split('-'); return \`\${d}/\${m}\`; };
-  let out = variables.css + \`<div class="t"><div class="ic" style="background:#0d9488"><ha-icon icon="mdi:clipboard-account"></ha-icon></div>Vie scolaire</div>
+  const dm = v => { const [y, m, d] = String(v).slice(0, 10).split('-'); return `${d}/${m}`; };
+  let out = variables.css + `<div class="t"><div class="ic" style="background:#0d9488"><ha-icon icon="mdi:clipboard-account"></ha-icon></div>Vie scolaire</div>
     <div class="stats">
-      <div class="stat"><b>\${abs.length}</b><span>absence\${abs.length > 1 ? 's' : ''}</span></div>
-      <div class="stat"><b>\${ret.length}</b><span>retard\${ret.length > 1 ? 's' : ''}</span></div>
-      <div class="stat"><b style="color:\${nonJ ? '#dc2626' : '#16a34a'}">\${nonJ}</b><span>non justifié\${nonJ > 1 ? 's' : ''}</span></div>
-    </div>\`;
+      <div class="stat"><b>${abs.length}</b><span>absence${abs.length > 1 ? 's' : ''}</span></div>
+      <div class="stat"><b>${ret.length}</b><span>retard${ret.length > 1 ? 's' : ''}</span></div>
+      <div class="stat"><b style="color:${nonJ ? '#dc2626' : '#16a34a'}">${nonJ}</b><span>non justifié${nonJ > 1 ? 's' : ''}</span></div>
+    </div>`;
+  if (pun.length) {
+    out += `<div class="alerte" style="background:rgba(234,179,8,.15);color:#a16207">⚖️ ${pun.length} sanction${pun.length > 1 ? 's' : ''} sur la période</div>`;
+  }
   const items = [
-    ...abs.map(a => ({ date: String(a['from']), type: 'Absence', detail: a.hours || '', motif: a.reason, ok: a.justified, icone: 'mdi:account-off' })),
-    ...ret.map(r => ({ date: String(r.date), type: 'Retard', detail: r.minutes + ' min', motif: r.reasons, ok: r.justified, icone: 'mdi:clock-alert' })),
-  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-  if (!items.length) return out + \`<div class="vide">Rien à signaler 👍</div>\`;
+    ...abs.map(a => ({ date: String(a['from'] || a.from || ''), type: 'Absence', detail: a.hours || '', motif: a.reason, ok: a.justified, icone: 'mdi:account-off' })),
+    ...ret.map(r => ({ date: String(r.date || ''), type: 'Retard', detail: (r.minutes != null ? r.minutes + ' min' : ''), motif: r.reasons || r.reason, ok: r.justified, icone: 'mdi:clock-alert' })),
+    ...pun.map(x => ({ date: String(x.date || x.start_date || ''), type: 'Sanction', detail: x.nature || x.type || '', motif: x.reasons || x.reason || x.circumstances, ok: true, icone: 'mdi:gavel' })),
+  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
+  if (!items.length) return out + `<div class="vide">Rien à signaler 👍</div>`;
   for (const i of items) {
-    const coul = i.ok ? '#16a34a' : '#dc2626';
-    out += \`<div class="row"><ha-icon icon="\${i.icone}" style="--mdc-icon-size:20px;color:\${coul}"></ha-icon>
-      <div class="grow"><div class="mat">\${i.type} · \${dm(i.date)}</div><div class="sub">\${i.detail}\${i.motif ? ' · ' + i.motif : ''}</div></div>
-      <span class="pill" style="background:\${coul}26;color:\${coul}">\${i.ok ? 'justifié' : 'non justifié'}</span></div>\`;
+    const coul = i.type === 'Sanction' ? '#a16207' : (i.ok ? '#16a34a' : '#dc2626');
+    const pill = i.type === 'Sanction' ? 'sanction' : (i.ok ? 'justifié' : 'non justifié');
+    out += `<div class="row"><ha-icon icon="${i.icone}" style="--mdc-icon-size:20px;color:${coul}"></ha-icon>
+      <div class="grow"><div class="mat">${i.type} · ${dm(i.date)}</div><div class="sub">${i.detail}${i.motif ? ' · ' + i.motif : ''}</div></div>
+      <span class="pill" style="background:${coul}26;color:${coul}">${pill}</span></div>`;
   }
   return out;
 ]]]`);
@@ -359,7 +402,7 @@ ${resolveJs}
   const st = e => states[p + e] ? states[p + e].state : null;
   const at = (e, a) => states[p + e] ? states[p + e].attributes[a] : null;
   const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
-  const ok = v => v !== null && v !== undefined && !['unknown', 'unavailable'].includes(v);
+  const ok = v => v !== null && v !== undefined && !['unknown', 'unavailable', ''].includes(String(v));
   let t = 0, n = 0;
   for (const m of (at('averages', 'averages') || [])) {
     const v = num(m.average), sur = num(m.out_of) || 20;
@@ -371,27 +414,70 @@ ${resolveJs}
   const fmt = v => v.toFixed(2).replace('.', ',');
   const moy = officielle !== null ? fmt(officielle) : n ? fmt(t / n) : passee ? fmt(num(states[passee].state)) : '–';
   const moyLab = officielle === null && !n && passee ? 'Moyenne générale ' + court(passee) : 'Moyenne générale';
+  // Next alarm from Pronote sensor when available
+  const alarmRaw = st('next_alarm');
+  let reveil = '–', debut = '–';
+  if (ok(alarmRaw)) {
+    try {
+      const ad = new Date(alarmRaw);
+      if (!isNaN(ad.getTime())) {
+        reveil = ad.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      }
+    } catch (e) {}
+  }
   const prochains = (at('next_day_s_timetable', 'lessons') || []).filter(c => !c.canceled);
   const premier = prochains.length ? prochains[0] : null;
-  const debut = premier ? premier.start_time : '–';
-  const reveil = premier ? (premier.start_time >= '09:00' ? '07:30' : '06:30') : '–';
-  const jourReveil = premier ? new Date(premier.start_at).toLocaleDateString('fr-FR', { weekday: 'long' }) : '';
+  if (premier) {
+    debut = premier.start_time || debut;
+    if (reveil === '–') {
+      reveil = premier.start_time >= '09:00' ? '07:30' : '06:30';
+    }
+  }
+  const classe = st('class') || at('class', 'class_name') || '';
+  const periode = st('current_period') || '';
+  // Discussions / messages non lus
+  const discState = states[p + 'discussions'];
+  const unreadMsg = discState ? (num(st('discussions')) ?? (discState.attributes && (discState.attributes.unread_messages || discState.attributes.unread || 0)) || 0) : 0;
+  const discCount = discState && discState.attributes ? (discState.attributes.discussions_count || discState.attributes.count || 0) : 0;
+  // Devoirs à faire
+  const hw = ((states[p + 'homework'] || {}).attributes || {}).homework
+    || ((states[p + 'period_s_homework'] || {}).attributes || {}).homework
+    || [];
+  const hwTodo = hw.filter(h => !h.done && !h.finished).length;
   const infos = ((states[p + 'information_and_surveys'] || {}).attributes || {}).information_and_surveys || [];
   const nonLues = infos.filter(i => !i.read).length;
-  return variables.css + \`
-    <div style="background:linear-gradient(135deg,#4f46e5,#0ea5e9);color:#fff;padding:22px 20px 18px;border-radius:22px">
-      <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
-        <div style="width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800">\${prenom.charAt(0).toUpperCase()}</div>
-        <div style="flex:1"><div style="font-size:26px;font-weight:800;letter-spacing:-.02em">\${prenom}</div>
-        <div style="opacity:.9">\${ok(st('class')) ? st('class') : ''}\${ok(st('current_period')) ? ' · ' + st('current_period') : ''}\${etablissement ? ' · ' + etablissement : ''}</div></div>
+  return variables.css + `
+  <div style="padding:18px 18px 14px;background:linear-gradient(135deg,#0ea5e9 0%,#6366f1 55%,#7c3aed 100%);color:#fff;border-radius:22px">
+    <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:14px">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:22px;font-weight:800;line-height:1.15">${prenom}</div>
+        <div style="opacity:.85;font-size:13px;margin-top:3px">${classe}${periode ? ' · ' + periode : ''}${etablissement ? ' · ' + etablissement : ''}</div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
-        <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px;text-align:center"><div style="font-size:11px;opacity:.8">\${moyLab}</div><div style="font-size:22px;font-weight:800">\${moy}</div></div>
-        <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px;text-align:center"><div style="font-size:11px;opacity:.8">Réveil \${jourReveil}</div><div style="font-size:22px;font-weight:800">\${reveil}</div></div>
-        <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px;text-align:center"><div style="font-size:11px;opacity:.8">Début cours</div><div style="font-size:22px;font-weight:800">\${debut}</div></div>
+      <div style="text-align:right">
+        <div style="font-size:28px;font-weight:800;line-height:1">${moy}</div>
+        <div style="font-size:11px;opacity:.85">${moyLab}</div>
       </div>
-      \${nonLues ? \`<div style="margin-top:12px;background:rgba(255,255,255,.16);border-radius:12px;padding:10px 12px;font-weight:600">📬 \${nonLues} info\${nonLues > 1 ? 's' : ''} non lue\${nonLues > 1 ? 's' : ''}</div>\` : ''}
-    </div>\`;
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
+        <div style="font-size:16px;font-weight:700">${reveil}</div>
+        <div style="font-size:10px;opacity:.85">Réveil</div>
+      </div>
+      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
+        <div style="font-size:16px;font-weight:700">${debut}</div>
+        <div style="font-size:10px;opacity:.85">Prochain cours</div>
+      </div>
+      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
+        <div style="font-size:16px;font-weight:700">${hwTodo}</div>
+        <div style="font-size:10px;opacity:.85">Devoirs</div>
+      </div>
+      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
+        <div style="font-size:16px;font-weight:700">${(unreadMsg || 0) + (nonLues || 0)}</div>
+        <div style="font-size:10px;opacity:.85">Non lus</div>
+      </div>
+    </div>
+    ${(unreadMsg > 0 || discCount > 0) ? `<div style="margin-top:10px;font-size:12px;opacity:.9">💬 ${unreadMsg} message${unreadMsg > 1 ? 's' : ''} non lu${unreadMsg > 1 ? 's' : ''}${discCount ? ' · ' + discCount + ' discussion' + (discCount > 1 ? 's' : '') : ''}</div>` : ''}
+  </div>`;
 ]]]`);
 
     // ── Templates button-card ─────────────────────────────────
@@ -514,6 +600,7 @@ ${resolveJs}
           cards: [
             card("pronote_base", notesHtml),
             card("pronote_base", moyHtml),
+            card("pronote_base", devoirsHtml),
           ],
         },
         {

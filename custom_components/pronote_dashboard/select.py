@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
     CONF_CHILDREN,
@@ -25,7 +26,7 @@ async def async_setup_entry(
     async_add_entities([PronoteChildSelect(hass, entry)])
 
 
-class PronoteChildSelect(SelectEntity):
+class PronoteChildSelect(SelectEntity, RestoreEntity):
     """Choose which child is displayed on the Pronote dashboard."""
 
     _attr_has_entity_name = True
@@ -43,17 +44,16 @@ class PronoteChildSelect(SelectEntity):
             manufacturer="Pronote Dashboard",
             model="Multi-enfants",
         )
-        self._attr_options = []
+        self._attr_options: list[str] = []
         self._slug_by_name: dict[str, str] = {}
         self._current: str | None = None
         self._rebuild_options()
 
     def _children(self) -> list[dict]:
-        # Options flow may store updates in entry.options
         opts = self._entry.options.get(CONF_CHILDREN)
         if opts is not None:
-            return opts
-        return self._entry.data.get(CONF_CHILDREN, [])
+            return list(opts)
+        return list(self._entry.data.get(CONF_CHILDREN, []))
 
     def _rebuild_options(self) -> None:
         children = self._children()
@@ -71,7 +71,6 @@ class PronoteChildSelect(SelectEntity):
             return
         self._current = option
         self.async_write_ha_state()
-        # Notify config sensor to refresh attributes
         self.hass.bus.async_fire(f"{DOMAIN}_child_changed", {"name": option})
 
     @property
@@ -83,14 +82,22 @@ class PronoteChildSelect(SelectEntity):
     async def async_added_to_hass(self) -> None:
         self._rebuild_options()
 
-        async def _entry_updated() -> None:
+        last = await self.async_get_last_state()
+        if (
+            last
+            and last.state not in ("unknown", "unavailable", None, "")
+            and last.state in self._attr_options
+        ):
+            self._current = last.state
+            self.async_write_ha_state()
+
+        self.hass.data.setdefault(DOMAIN, {})["select_entity_id"] = self.entity_id
+
+        @callback
+        def _entry_updated() -> None:
             self._rebuild_options()
             self.async_write_ha_state()
 
         self.async_on_remove(
-            self._entry.async_on_unload(
-                self._entry.add_update_listener(
-                    lambda hass, entry: hass.async_create_task(_entry_updated())
-                )
-            )
+            self._entry.add_update_listener(lambda _hass, _entry: _entry_updated())
         )

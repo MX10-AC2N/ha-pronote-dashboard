@@ -43,7 +43,11 @@ async def test_user_flow_success(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Pronote Dashboard"
-    assert result["data"][CONF_CHILDREN] == [
+    # v2.1: children live in options (source of truth)
+    children = (result.get("options") or {}).get(CONF_CHILDREN) or result["data"].get(
+        CONF_CHILDREN
+    )
+    assert children == [
         {
             "slug": "marie",
             "name": "Marie",

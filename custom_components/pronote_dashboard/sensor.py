@@ -1,4 +1,4 @@
-"""Config sensor exposing children list for the dashboard JS."""
+"""Config sensor exposing children list and entity IDs for the dashboard strategy."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     ATTR_CHILDREN,
+    ATTR_CONFIG_ENTITY_ID,
+    ATTR_SELECT_ENTITY_ID,
     ATTR_SELECTED_SLUG,
     CONF_CHILDREN,
     CONF_NAME,
@@ -18,6 +20,7 @@ from .const import (
     CONF_SLUG,
     DOMAIN,
     SENSOR_CONFIG,
+    VERSION,
 )
 
 
@@ -30,7 +33,7 @@ async def async_setup_entry(
 
 
 class PronoteConfigSensor(SensorEntity):
-    """Exposes children configuration as attributes for button-card templates."""
+    """Exposes children configuration as attributes for the Lovelace strategy / button-card."""
 
     _attr_has_entity_name = True
     _attr_name = "Configuration"
@@ -50,15 +53,27 @@ class PronoteConfigSensor(SensorEntity):
         self._attr_native_value = "ok"
 
     def _children(self) -> list[dict]:
+        # Options is the source of truth after first options save; data is fallback.
         opts = self._entry.options.get(CONF_CHILDREN)
         if opts is not None:
-            return opts
+            return list(opts)
         return list(self._entry.data.get(CONF_CHILDREN, []))
+
+    def _resolve_select_entity_id(self) -> str | None:
+        data = self.hass.data.get(DOMAIN, {})
+        eid = data.get("select_entity_id")
+        if eid and self.hass.states.get(eid) is not None:
+            return eid
+        for state in self.hass.states.async_all("select"):
+            if state.entity_id.endswith("_enfant") or state.entity_id.endswith(
+                ".pronote_dashboard_enfant"
+            ):
+                return state.entity_id
+        return data.get("select_entity_id")
 
     @property
     def extra_state_attributes(self) -> dict:
         children = self._children()
-        # Compact structure for JS
         payload = [
             {
                 "slug": c[CONF_SLUG],
@@ -68,40 +83,40 @@ class PronoteConfigSensor(SensorEntity):
             }
             for c in children
         ]
+
+        select_entity_id = self._resolve_select_entity_id()
         selected_slug = None
-        # Try to read current select entity
-        for state in self.hass.states.async_all("select"):
-            if state.entity_id.endswith("_enfant") or (
-                state.domain == "select"
-                and DOMAIN in (state.attributes.get("attribution") or "")
-            ):
-                pass
-        # Resolve via hass.data
-        select_state = None
-        data = self.hass.data.get(DOMAIN, {})
-        select_entity_id = data.get("select_entity_id")
         if select_entity_id:
             select_state = self.hass.states.get(select_entity_id)
-        if select_state and select_state.state not in (
-            "unknown",
-            "unavailable",
-            None,
-        ):
-            name = select_state.state
-            for c in payload:
-                if c["name"] == name:
-                    selected_slug = c["slug"]
-                    break
+            if select_state and select_state.state not in (
+                "unknown",
+                "unavailable",
+                None,
+                "",
+            ):
+                name = select_state.state
+                for c in payload:
+                    if c["name"] == name:
+                        selected_slug = c["slug"]
+                        break
         if not selected_slug and payload:
             selected_slug = payload[0]["slug"]
+
+        config_entity_id = self.entity_id or "sensor.pronote_dashboard_configuration"
 
         return {
             ATTR_CHILDREN: payload,
             ATTR_SELECTED_SLUG: selected_slug,
+            ATTR_SELECT_ENTITY_ID: select_entity_id
+            or "select.pronote_dashboard_enfant",
+            ATTR_CONFIG_ENTITY_ID: config_entity_id,
             "count": len(payload),
+            "version": VERSION,
         }
 
     async def async_added_to_hass(self) -> None:
+        self.hass.data.setdefault(DOMAIN, {})["config_entity_id"] = self.entity_id
+
         @callback
         def _refresh(*_args) -> None:
             self.async_write_ha_state()
@@ -110,13 +125,10 @@ class PronoteConfigSensor(SensorEntity):
             self.hass.bus.async_listen(f"{DOMAIN}_child_changed", _refresh)
         )
 
-        async def _entry_updated() -> None:
+        @callback
+        def _entry_updated() -> None:
             self.async_write_ha_state()
 
         self.async_on_remove(
-            self._entry.async_on_unload(
-                self._entry.add_update_listener(
-                    lambda hass, entry: hass.async_create_task(_entry_updated())
-                )
-            )
+            self._entry.add_update_listener(lambda _hass, _entry: _entry_updated())
         )

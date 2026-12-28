@@ -1,5 +1,6 @@
 install_dashboard:
-  name: Régénérer le dashboard
+  name: Réappliquer le dashboard
   description: >
-    Recrée le dashboard Pronote dans la barre latérale (stratégie Lovelace)
-    et régénère éventuellement le fichier YAML de secours.
+    Recrée / réapplique le dashboard Pronote dans la barre latérale
+    (stratégie Lovelace JS). Aucun fichier YAML n'est écrit.
+    Un redémarrage peut être nécessaire pour que le panneau apparaisse.
