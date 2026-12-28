@@ -40,12 +40,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for ent in registry.entities.values():
             if ent.platform != DOMAIN:
                 continue
-            if ent.domain == "select" and ent.unique_id and ent.unique_id.endswith(
-                "_child"
+            if (
+                ent.domain == "select"
+                and ent.unique_id
+                and ent.unique_id.endswith("_child")
             ):
                 hass.data[DOMAIN]["select_entity_id"] = ent.entity_id
-            if ent.domain == "sensor" and ent.unique_id and ent.unique_id.endswith(
-                "_config"
+            if (
+                ent.domain == "sensor"
+                and ent.unique_id
+                and ent.unique_id.endswith("_config")
             ):
                 hass.data[DOMAIN]["config_entity_id"] = ent.entity_id
 
