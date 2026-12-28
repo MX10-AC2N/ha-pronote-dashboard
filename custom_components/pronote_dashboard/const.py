@@ -15,8 +15,7 @@ CONF_SCHOOL = "school"
 SELECT_CHILD = "child"
 SENSOR_CONFIG = "config"
 
-# Default dashboard path relative to HA config dir (optional YAML fallback)
-DASHBOARD_FILENAME = "dashboards/pronote_dashboard.yaml"
+# Lovelace dashboard url_path (sidebar)
 DASHBOARD_URL_PATH = "pronote-dashboard"
 
 ATTR_CHILDREN = "children"
