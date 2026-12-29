@@ -24,19 +24,26 @@
 
 ## Prérequis
 
-1. [hass-pronote](https://github.com/delphiki/hass-pronote) (HACS → Intégrations)
-2. [button-card](https://github.com/custom-cards/button-card) (HACS → Dashboard / Frontend)
+### Source des données : hass-pronote
+
+**Pronote Dashboard dépend de [hass-pronote](https://github.com/delphiki/hass-pronote) pour obtenir les données Pronote.** Cette intégration ne se connecte pas elle-même à Pronote : elle lit les entités et attributs créés par hass-pronote, puis les présente dans le dashboard.
+
+Installez et configurez hass-pronote en premier, puis vérifiez que ses capteurs Pronote sont présents et à jour dans Home Assistant. Sans ces entités, le dashboard ne peut pas afficher les emplois du temps, notes, devoirs ou autres informations.
+
+### Dépendances
+
+1. [hass-pronote](https://github.com/delphiki/hass-pronote) — requis pour la connexion à Pronote et la fourniture des entités et données.
+2. [button-card](https://github.com/custom-cards/button-card) — carte Lovelace utilisée pour afficher le dashboard (HACS → Dashboard / Frontend).
 
 ## Installation
 
-1. HACS → Dépôts personnalisés → URL de ce dépôt → **Integration**
-2. Télécharger **Pronote Dashboard** → redémarrer HA
-3. *Paramètres → Appareils & services → Ajouter* → **Pronote Dashboard**
-4. Pour chaque enfant :
-   - prénom
-   - **un capteur Pronote** (ex. `sensor.pronote_dupont_lea_grades`)
-   - établissement (optionnel)
-5. **Redémarrez Home Assistant une fois** pour que le tableau de bord **Pronote** apparaisse dans la barre latérale
+1. Installer et configurer [hass-pronote](https://github.com/delphiki/hass-pronote), puis vérifier que les capteurs de chaque enfant sont disponibles dans Home Assistant.
+2. Installer [button-card](https://github.com/custom-cards/button-card) depuis HACS.
+3. HACS → Dépôts personnalisés → URL de ce dépôt → **Integration**
+4. Télécharger **Pronote Dashboard** et redémarrer Home Assistant.
+5. *Paramètres → Appareils & services → Ajouter* → **Pronote Dashboard**
+6. Pour chaque enfant, sélectionner un capteur fourni par hass-pronote (par exemple `sensor.pronote_dupont_lea_grades`) et renseigner l’établissement si souhaité.
+7. **Redémarrer Home Assistant** pour que le tableau de bord **Pronote** apparaisse dans la barre latérale.
 
 > ⚠️ La première création du dashboard nécessite un **redémarrage** pour que le panneau soit enregistré dans la sidebar (limitation Lovelace storage).
 
