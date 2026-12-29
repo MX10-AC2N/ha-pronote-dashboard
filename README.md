@@ -1,6 +1,6 @@
 # Pronote Dashboard for Home Assistant
 
-**v2.2.0** — Intégration HACS multi-enfants, **configuration 100 % depuis l’UI**, dashboard enrichi généré par **stratégie Lovelace JS**.
+**v2.2.1** — Intégration HACS multi-enfants, **configuration 100 % depuis l’UI**, dashboard premium adaptatif généré par **stratégie Lovelace JS**.
 
 [![HACS Validation](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml)
 [![Lint](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml)
@@ -13,6 +13,7 @@
 - **Dashboard auto** : stratégie Lovelace JS (`custom:pronote`), **sans `configuration.yaml`**
 - **Onglets** par enfant en haut du tableau de bord (sélection persistée après redémarrage)
 - **Infos premium** :
+  - Mise en page éditoriale en tuiles adaptatives, avec hiérarchie visuelle renforcée
   - Agenda unifié des cours, devoirs et évaluations de la semaine
   - Synthèse du jour (cours restants, devoirs à rendre, évaluations et alertes)
   - Emploi du temps (navigation multi-jours, cours annulés / en cours)
