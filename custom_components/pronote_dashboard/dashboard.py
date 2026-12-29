@@ -28,8 +28,8 @@ async def async_ensure_dashboard(hass: HomeAssistant) -> None:
 
     try:
         from homeassistant.components.lovelace.const import (
-            ConfigNotFound,
             LOVELACE_DATA,
+            ConfigNotFound,
         )
         from homeassistant.components.lovelace.dashboard import (
             DashboardsCollection,
