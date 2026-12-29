@@ -37,6 +37,12 @@ async function main() {
               prefix: "sensor.pronote_lea_",
               school: "École",
             },
+            {
+              slug: "max",
+              name: "Max",
+              prefix: "sensor.pronote_max_",
+              school: "École",
+            },
           ],
         },
       },
@@ -47,6 +53,16 @@ async function main() {
   const cards = generated.views[0].sections.flatMap(
     (section) => section.cards || [],
   );
+  const tabs = cards.filter((card) => card.template === "pronote_tab");
+  assert.deepEqual(tabs.map((card) => card.name), ["Léa", "Max"]);
+  const isSelected = new Function(
+    "entity",
+    "name",
+    "variables",
+    generated.button_card_templates.pronote_tab.state[0].value.slice(3, -3),
+  );
+  assert.equal(isSelected(undefined, "Léa", {}), false);
+  assert.equal(isSelected({ state: "Léa" }, "Léa", {}), true);
   assert.ok(
     generated.button_card_templates.pronote_core.triggers_update.includes(
       "sensor.pronote_dashboard_configuration_2",

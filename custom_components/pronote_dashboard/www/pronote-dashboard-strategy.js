@@ -572,7 +572,7 @@ ${resolveJs}
         },
         state: [{
           operator: "template",
-          value: "[[[ return entity && entity.state === variables.name || entity.state === name ]]]",
+          value: "[[[ return !!entity && entity.state === name ]]]",
           styles: {
             card: [
               { background: "#0ea5e9" },
