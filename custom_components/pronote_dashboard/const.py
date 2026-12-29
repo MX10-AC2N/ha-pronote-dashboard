@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "pronote_dashboard"
-VERSION = "2.1.4"
+VERSION = "2.1.5"
 
 CONF_CHILDREN = "children"
 CONF_SLUG = "slug"
