@@ -1,6 +1,6 @@
 # Pronote Dashboard for Home Assistant
 
-**v2.1** — Intégration HACS multi-enfants, **configuration 100 % depuis l’UI**, dashboard premium généré par **stratégie Lovelace JS**.
+**v2.2.0** — Intégration HACS multi-enfants, **configuration 100 % depuis l’UI**, dashboard enrichi généré par **stratégie Lovelace JS**.
 
 [![HACS Validation](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml)
 [![Lint](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml)
@@ -13,13 +13,16 @@
 - **Dashboard auto** : stratégie Lovelace JS (`custom:pronote`), **sans `configuration.yaml`**
 - **Onglets** par enfant en haut du tableau de bord (sélection persistée après redémarrage)
 - **Infos premium** :
+  - Agenda unifié des cours, devoirs et évaluations de la semaine
+  - Synthèse du jour (cours restants, devoirs à rendre, évaluations et alertes)
   - Emploi du temps (navigation multi-jours, cours annulés / en cours)
-  - Notes & moyennes (périodes)
+  - Notes, moyennes par période et évolution par matière (comparaison avec la période précédente et la classe si disponible)
   - **Devoirs** à faire / en retard
   - Cantine
   - Évaluations
-  - Vie scolaire (absences, retards, **sanctions**)
+  - Vie scolaire détaillée (historique des absences, retards, motifs, justifications et **sanctions**)
   - Informations & sondages
+  - État du serveur Pronote et date de la dernière synchronisation des données
   - Bandeau : moyenne, **réveil** (`next_alarm`), prochain cours, devoirs restants, **messages non lus**
 
 ## Prérequis

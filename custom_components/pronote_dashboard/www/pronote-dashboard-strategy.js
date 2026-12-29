@@ -76,6 +76,9 @@ class PronoteDashboardStrategy extends HTMLElement {
     const triggers = [selectEntityId, configEntityId];
     for (const c of children) {
       for (const suf of sensorSuffixes) triggers.push(`${c.prefix}${suf}`);
+      for (const [entityId] of configEntries) {
+        if (entityId.startsWith(c.prefix)) triggers.push(entityId);
+      }
     }
 
     // ── Préambule JS commun à chaque carte ────────────────────
@@ -327,13 +330,13 @@ ${resolveJs}
     let corps = '';
     if (!avgs.length) corps = \`<div class="vide">Pas de moyenne</div>\`;
     else for (const a of avgs) {
-      const val = num(a.average), sur = num(a.out_of) || 20, cl = num(a.class_average);
+      const val = num(a.average), sur = num(a.out_of) || 20, cl = num(a.class_average ?? a.class);
       if (val === null) continue;
       const pct = Math.min(100, val * 100 / sur);
       const clpct = cl !== null ? Math.min(100, cl * 100 / sur) : null;
       const coul = cl !== null ? (val >= cl ? '#16a34a' : '#f97316') : '#0ea5e9';
       corps += \`<div style="margin-bottom:10px"><div class="mat">\${mat(a.subject || '')}</div>
-        <div class="sub">\${String(a.average).replace('.', ',')}\${sur !== 20 ? '/' + sur : ''}\${cl !== null ? ' · classe ' + String(a.class_average).replace('.', ',') : ''}</div>
+        <div class="sub">\${String(a.average).replace('.', ',')}\${sur !== 20 ? '/' + sur : ''}\${cl !== null ? ' · classe ' + String(cl).replace('.', ',') : ''}</div>
         <div class="bar"><div class="fill" style="width:\${pct}%;background:\${coul}"></div>
         \${clpct !== null ? \`<div class="mark" style="left:\${clpct}%"></div>\` : ''}</div></div>\`;
     }
@@ -401,13 +404,199 @@ ${resolveJs}
   return out;
 ]]]`);
 
+    // ── Template : Agenda unifié ──────────────────────────────
+    const agendaHtml = fix(raw`[[[
+${resolveJs}
+  const dateKey = value => String(value || '').slice(0, 10);
+  const today = new Date();
+  const todayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  const dayOffset = key => {
+    const [year, month, day] = key.split('-').map(Number);
+    const [todayYear, todayMonth, todayDay] = todayKey.split('-').map(Number);
+    return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(todayYear, todayMonth - 1, todayDay)) / 86400000);
+  };
+  const labelDate = key => {
+    const offset = dayOffset(key);
+    if (offset === 0) return "Aujourd'hui";
+    if (offset === 1) return 'Demain';
+    const [y, m, d] = key.split('-');
+    return new Date(Number(y), Number(m) - 1, Number(d)).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const events = [];
+  const seen = new Set();
+  const nowTime = today.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  for (const suffix of ['lessons_today', 'lessons_tomorrow', 'lessons_next_day', 'period_s_timetable']) {
+    const lessons = (((states[p + suffix] || {}).attributes || {}).lessons || []);
+    for (const lesson of lessons) {
+      const key = dateKey(lesson.start_at);
+      if (!key || dayOffset(key) < 0 || dayOffset(key) > 7) continue;
+      if (key === todayKey && (lesson.start_time || '') < nowTime) continue;
+      const id = 'lesson|' + key + '|' + (lesson.start_time || '') + '|' + (lesson.lesson || '');
+      if (seen.has(id)) continue;
+      seen.add(id);
+      events.push({
+        date: key,
+        time: lesson.start_time || '',
+        kind: 'Cours',
+        title: lesson.lesson || 'Cours',
+        detail: [lesson.teacher_name, lesson.classroom ? 'Salle ' + lesson.classroom : ''].filter(Boolean).join(' · '),
+        canceled: !!lesson.canceled,
+      });
+    }
+  }
+  const homework = [
+    ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
+    ...((((states[p + 'period_s_homework'] || {}).attributes || {}).homework) || []),
+  ];
+  for (const item of homework) {
+    if (item.done || item.finished) continue;
+    const date = dateKey(item.date);
+    if (!date || dayOffset(date) > 7) continue;
+    const title = item.subject || 'Devoir';
+    const detail = item.short_description || item.description || '';
+    const id = 'homework|' + date + '|' + title + '|' + detail;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    events.push({ date, time: '', kind: 'Devoir', title, detail, overdue: dayOffset(date) < 0 });
+  }
+  const evaluations = (((states[p + 'evaluations'] || {}).attributes || {}).evaluations || []);
+  for (const item of evaluations) {
+    const date = dateKey(item.date);
+    if (!date || dayOffset(date) < 0 || dayOffset(date) > 7) continue;
+    const title = item.subject || item.name || 'Évaluation';
+    const detail = item.name && item.subject ? item.name : item.description || '';
+    events.push({ date, time: '', kind: 'Évaluation', title, detail });
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.kind.localeCompare(b.kind));
+  let out = variables.css + '<div class="t"><div class="ic" style="background:#4f46e5"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>Agenda de la semaine<span class="droite">cours · devoirs · évaluations</span></div>';
+  if (!events.length) return out + '<div class="vide">Aucun cours, devoir ou contrôle à venir</div>';
+  let currentDate = '';
+  for (const event of events.slice(0, 16)) {
+    if (event.date !== currentDate) {
+      currentDate = event.date;
+      out += '<div class="jour">' + esc(labelDate(event.date)) + '</div>';
+    }
+    const color = event.canceled ? '#dc2626' : event.overdue ? '#ea580c' : event.kind === 'Devoir' ? '#db2777' : event.kind === 'Évaluation' ? '#7c3aed' : '#0ea5e9';
+    const icon = event.kind === 'Cours' ? 'mdi:book-open-variant' : event.kind === 'Devoir' ? 'mdi:notebook-edit-outline' : 'mdi:clipboard-check-outline';
+    out += '<div class="row' + (event.canceled ? ' annule' : '') + '"><div class="h"><ha-icon icon="' + icon + '" style="color:' + color + ';--mdc-icon-size:20px"></ha-icon><span>' + esc(event.time || event.kind) + '</span></div><div class="grow"><div class="mat">' + esc(event.title) + '</div><div class="sub">' + esc(event.detail) + (event.canceled ? ' · cours annulé' : event.overdue ? ' · en retard' : '') + '</div></div><span class="pill" style="background:' + color + '26;color:' + color + '">' + esc(event.kind) + '</span></div>';
+  }
+  if (events.length > 16) out += '<div class="sub" style="text-align:center">+' + (events.length - 16) + ' autre(s) événement(s)</div>';
+  return out;
+]]]`);
+
+    // ── Template : Synthèse du jour ──────────────────────────
+    const summaryHtml = fix(raw`[[[
+${resolveJs}
+  const today = new Date();
+  const todayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  const lessons = (((states[p + 'lessons_today'] || {}).attributes || {}).lessons || []);
+  const homeworkSeen = new Set();
+  const homework = [
+    ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
+    ...((((states[p + 'period_s_homework'] || {}).attributes || {}).homework) || []),
+  ].filter(h => {
+    const key = [h.date, h.subject, h.short_description || h.description].join('|');
+    if (homeworkSeen.has(key)) return false;
+    homeworkSeen.add(key);
+    return true;
+  });
+  const dueToday = homework.filter(h => !h.done && !h.finished && String(h.date || '').slice(0, 10) === todayKey).length;
+  const overdue = homework.filter(h => {
+    const date = String(h.date || '').slice(0, 10);
+    return !h.done && !h.finished && date && date < todayKey;
+  }).length;
+  const evals = ((((states[p + 'evaluations'] || {}).attributes || {}).evaluations) || []).filter(e => String(e.date || '').slice(0, 10) === todayKey);
+  const canceled = lessons.filter(l => l.canceled).length;
+  const upcoming = lessons.filter(l => !l.canceled && (l.start_time || '') >= today.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+  const next = upcoming.length;
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const alerts = [];
+  if (overdue) alerts.push('<div class="alerte">⚠️ ' + overdue + ' devoir' + (overdue > 1 ? 's' : '') + ' en retard</div>');
+  if (canceled) alerts.push('<div class="alerte" style="background:rgba(234,179,8,.15);color:#a16207">Cours annulé aujourd’hui : ' + canceled + '</div>');
+  let out = variables.css + '<div class="t"><div class="ic" style="background:#ea580c"><ha-icon icon="mdi:weather-sunny"></ha-icon></div>À retenir aujourd’hui</div>';
+  out += alerts.join('');
+  out += '<div class="stats"><div class="stat"><b>' + next + '</b><span>cours restants</span></div><div class="stat"><b>' + dueToday + '</b><span>devoir' + (dueToday === 1 ? '' : 's') + ' à rendre</span></div><div class="stat"><b>' + evals.length + '</b><span>évaluation' + (evals.length === 1 ? '' : 's') + '</span></div></div>';
+  if (upcoming.length) out += '<div class="row"><ha-icon icon="mdi:book-open-variant" style="color:#0ea5e9"></ha-icon><div class="grow"><div class="mat">Prochain cours : ' + esc(upcoming[0].lesson) + '</div><div class="sub">À ' + esc(upcoming[0].start_time) + (upcoming[0].classroom ? ' · salle ' + esc(upcoming[0].classroom) : '') + '</div></div></div>';
+  else out += '<div class="sub" style="text-align:center">Aucun autre cours prévu aujourd’hui</div>';
+  if (!alerts.length) out += '<div class="sub" style="text-align:center">Pas d’urgence signalée pour aujourd’hui 👍</div>';
+  return out;
+]]]`);
+
+    // ── Template : Évolution des moyennes ────────────────────
+    const evolutionHtml = fix(raw`[[[
+${resolveJs}
+  const num = value => { const n = parseFloat(String(value == null ? '' : value).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  const keys = Object.keys(states).filter(k => k.startsWith(p + 'averages_')).sort();
+  const periods = (((states[p + 'previous_periods'] || {}).attributes || {}).periods || [])
+    .filter(period => period.id && states[p + 'averages_' + period.id])
+    .sort((a, b) => new Date(a.end || a.start || 0) - new Date(b.end || b.start || 0));
+  const previousKey = periods.length ? p + 'averages_' + periods[periods.length - 1].id : keys[keys.length - 1];
+  const previous = previousKey ? (((states[previousKey] || {}).attributes || {}).averages || []) : [];
+  const current = (((states[p + 'averages'] || {}).attributes || {}).averages || []);
+  const normalized = value => String(value || '').trim().toLocaleLowerCase('fr-FR');
+  const previousBySubject = new Map(previous.map(a => [normalized(a.subject), a]));
+  const display = current.map(a => {
+    const old = previousBySubject.get(normalized(a.subject));
+    const value = num(a.average), oldValue = old ? num(old.average) : null;
+    return { subject: a.subject || 'Matière', value, oldValue, delta: value !== null && oldValue !== null ? value - oldValue : null, classAverage: num(a.class_average ?? a.class) };
+  }).filter(a => a.value !== null).sort((a, b) => a.subject.localeCompare(b.subject, 'fr'));
+  const previousName = periods.length ? periods[periods.length - 1].name : previousKey ? previousKey.slice(p.length + 9).replace(/_/g, ' ') : 'période actuelle';
+  let out = variables.css + '<div class="t"><div class="ic" style="background:#0891b2"><ha-icon icon="mdi:chart-timeline-variant"></ha-icon></div>Progression par matière<span class="droite">' + previousName + '</span></div>';
+  if (!display.length) return out + '<div class="vide">Aucune moyenne disponible</div>';
+  for (const item of display) {
+    const delta = item.delta;
+    const trend = delta === null ? '—' : (delta > 0.005 ? '↗ +' : delta < -0.005 ? '↘ ' : '→ ') + Math.abs(delta).toFixed(2).replace('.', ',');
+    const color = delta === null ? '#64748b' : delta >= 0 ? '#16a34a' : '#dc2626';
+    const classLabel = item.classAverage === null ? '' : ' · classe ' + item.classAverage.toFixed(2).replace('.', ',');
+    out += '<div class="row"><div class="grow"><div class="mat">' + String(item.subject).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) + '</div><div class="sub">' + item.value.toFixed(2).replace('.', ',') + '/20' + classLabel + '</div></div><span class="pill" style="background:' + color + '26;color:' + color + '">' + trend + '</span></div>';
+  }
+  if (!keys.length) out += '<div class="sub" style="text-align:center">La comparaison apparaîtra quand une période précédente sera disponible.</div>';
+  return out;
+]]]`);
+
+    // ── Template : État des données ──────────────────────────
+    const statusHtml = fix(raw`[[[
+${resolveJs}
+  const timetable = states[p + 'lessons_today'];
+  const updatedAt = timetable && timetable.attributes ? timetable.attributes.updated_at : null;
+  const server = states[p + 'server_status'];
+  const serverState = server ? server.state : 'unknown';
+  const statusLabels = { operational: 'Serveur Pronote accessible', maintenance: 'Maintenance Pronote', error: 'Erreur du serveur Pronote', unreachable: 'Serveur Pronote injoignable' };
+  const statusColors = { operational: '#16a34a', maintenance: '#d97706', error: '#dc2626', unreachable: '#dc2626' };
+  const formatTime = value => {
+    if (!value) return 'Indisponible';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Indisponible';
+    return date.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+  let freshness = 'Indisponible';
+  if (updatedAt) {
+    const date = new Date(updatedAt);
+    if (!Number.isNaN(date.getTime())) {
+      const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+      freshness = minutes < 1 ? 'à l’instant' : minutes < 60 ? 'il y a ' + minutes + ' min' : 'il y a ' + Math.floor(minutes / 60) + ' h';
+    }
+  }
+  const serverColor = statusColors[serverState] || '#64748b';
+  const lastChecked = server && server.attributes ? server.attributes.last_checked : null;
+  return variables.css + '<div class="t"><div class="ic" style="background:#475569"><ha-icon icon="mdi:cloud-sync-outline"></ha-icon></div>Connexion et actualisation</div><div class="row"><span class="dot" style="background:' + serverColor + '"></span><div class="grow"><div class="mat">' + (statusLabels[serverState] || 'État du serveur inconnu') + '</div><div class="sub">Vérifié : ' + formatTime(lastChecked) + '</div></div></div><div class="row"><ha-icon icon="mdi:database-clock-outline" style="color:#0ea5e9"></ha-icon><div class="grow"><div class="mat">Dernière synchronisation des données</div><div class="sub">' + freshness + (updatedAt ? ' · ' + formatTime(updatedAt) : '') + '</div></div></div>';
+]]]`);
+
     // ── Template : Vie scolaire ───────────────────────────────
     const vieHtml = fix(raw`[[[
 ${resolveJs}
-  const abs = ((states[p + 'absences'] || {}).attributes || {}).absences || [];
-  const ret = ((states[p + 'delays'] || {}).attributes || {}).delays || [];
-  const pun = ((states[p + 'punishments'] || {}).attributes || {}).punishments || [];
+  const records = (suffix, attribute, type) => Object.keys(states)
+    .filter(key => key === p + suffix || key.startsWith(p + suffix + '_'))
+    .flatMap(key => {
+      const period = key === p + suffix ? 'Période actuelle' : key.slice((p + suffix + '_').length).replace(/_/g, ' ').replace(/(^| )\S/g, value => value.toUpperCase());
+      return ((((states[key] || {}).attributes || {})[attribute]) || []).map(item => ({ ...item, type, period }));
+    });
+  const abs = records('absences', 'absences', 'Absence');
+  const ret = records('delays', 'delays', 'Retard');
+  const pun = records('punishments', 'punishments', 'Sanction');
   const nonJ = abs.filter(a => !a.justified).length + ret.filter(r => !r.justified).length;
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dm = v => { const [y, m, d] = String(v).slice(0, 10).split('-'); return \`\${d}/\${m}\`; };
   let out = variables.css + \`<div class="t"><div class="ic" style="background:#0d9488"><ha-icon icon="mdi:clipboard-account"></ha-icon></div>Vie scolaire</div>
     <div class="stats">
@@ -416,21 +605,22 @@ ${resolveJs}
       <div class="stat"><b style="color:\${nonJ ? '#dc2626' : '#16a34a'}">\${nonJ}</b><span>non justifié\${nonJ > 1 ? 's' : ''}</span></div>
     </div>\`;
   if (pun.length) {
-    out += \`<div class="alerte" style="background:rgba(234,179,8,.15);color:#a16207">⚖️ \${pun.length} sanction\${pun.length > 1 ? 's' : ''} sur la période</div>\`;
+    out += \`<div class="alerte" style="background:rgba(234,179,8,.15);color:#a16207">⚖️ \${pun.length} sanction\${pun.length > 1 ? 's' : ''} enregistrée\${pun.length > 1 ? 's' : ''}</div>\`;
   }
   const items = [
-    ...abs.map(a => ({ date: String(a['from'] || a.from || ''), type: 'Absence', detail: a.hours || '', motif: a.reason, ok: a.justified, icone: 'mdi:account-off' })),
-    ...ret.map(r => ({ date: String(r.date || ''), type: 'Retard', detail: (r.minutes != null ? r.minutes + ' min' : ''), motif: r.reasons || r.reason, ok: r.justified, icone: 'mdi:clock-alert' })),
-    ...pun.map(x => ({ date: String(x.date || x.start_date || ''), type: 'Sanction', detail: x.nature || x.type || '', motif: x.reasons || x.reason || x.circumstances, ok: true, icone: 'mdi:gavel' })),
-  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
+    ...abs.map(a => ({ date: String(a.from || ''), type: a.type, detail: [a.hours && a.hours + ' h', a.days && a.days + ' jour(s)', a.to && a.to !== a.from && 'jusqu’au ' + dm(a.to)].filter(Boolean).join(' · '), motif: a.reason, ok: a.justified, period: a.period, icone: 'mdi:account-off' })),
+    ...ret.map(r => ({ date: String(r.date || ''), type: r.type, detail: r.minutes != null ? r.minutes + ' min' : '', motif: r.justification || r.reasons || r.reason, ok: r.justified, period: r.period, icone: 'mdi:clock-alert' })),
+    ...pun.map(x => ({ date: String(x.date || x.start_date || ''), type: x.type, detail: [x.nature, x.duration, x.homework].filter(Boolean).join(' · '), motif: x.reasons || x.reason || x.circumstances, ok: true, period: x.period, icone: 'mdi:gavel' })),
+  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
   if (!items.length) return out + \`<div class="vide">Rien à signaler 👍</div>\`;
   for (const i of items) {
     const coul = i.type === 'Sanction' ? '#a16207' : (i.ok ? '#16a34a' : '#dc2626');
     const pill = i.type === 'Sanction' ? 'sanction' : (i.ok ? 'justifié' : 'non justifié');
     out += \`<div class="row"><ha-icon icon="\${i.icone}" style="--mdc-icon-size:20px;color:\${coul}"></ha-icon>
-      <div class="grow"><div class="mat">\${i.type} · \${dm(i.date)}</div><div class="sub">\${i.detail}\${i.motif ? ' · ' + i.motif : ''}</div></div>
+      <div class="grow"><div class="mat">\${esc(i.type)} · \${dm(i.date)}</div><div class="sub">\${esc(i.detail)}\${i.motif ? ' · ' + esc(i.motif) : ''}\${i.period !== 'Période actuelle' ? ' · ' + esc(i.period) : ''}</div></div>
       <span class="pill" style="background:\${coul}26;color:\${coul}">\${pill}</span></div>\`;
   }
+  if (abs.length + ret.length + pun.length > 20) out += \`<div class="sub" style="text-align:center">20 événements affichés sur \${abs.length + ret.length + pun.length}</div>\`;
   return out;
 ]]]`);
 
@@ -627,27 +817,31 @@ ${resolveJs}
       sections: [
         { type: "grid", column_span: 3, cards: tabsCards },
         { type: "grid", column_span: 3, cards: [card("pronote_hero", heroHtml)] },
+        { type: "grid", column_span: 3, cards: [card("pronote_base", agendaHtml)] },
         {
           type: "grid",
           cards: [
+            card("pronote_base", summaryHtml),
             card("pronote_edt", edtHtml),
             card("pronote_base", cantineHtml),
-            card("pronote_base", evalHtml),
           ],
         },
         {
           type: "grid",
           cards: [
+            card("pronote_base", evalHtml),
             card("pronote_base", notesHtml),
             card("pronote_base", moyHtml),
-            card("pronote_base", devoirsHtml),
           ],
         },
         {
           type: "grid",
           cards: [
+            card("pronote_base", evolutionHtml),
+            card("pronote_base", devoirsHtml),
             card("pronote_base", infosHtml),
             card("pronote_base", vieHtml),
+            card("pronote_base", statusHtml),
           ],
         },
       ],

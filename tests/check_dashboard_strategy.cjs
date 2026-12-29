@@ -25,6 +25,16 @@ assert.ok(
 );
 
 async function main() {
+  const dateKey = (date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const todayKey = dateKey(today);
+  const yesterdayKey = dateKey(yesterday);
+  const tomorrowKey = dateKey(tomorrow);
   const states = {
     "sensor.pronote_dashboard_configuration_2": {
       attributes: {
@@ -64,6 +74,160 @@ async function main() {
         ],
       },
     },
+    "sensor.pronote_lea_lessons_today": {
+      attributes: {
+        updated_at: new Date().toISOString(),
+        lessons: [
+          {
+            start_at: `${todayKey}T08:00:00`,
+            start_time: "08:00",
+            lesson: "Cours annulé",
+            canceled: true,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_lessons_tomorrow": {
+      attributes: {
+        lessons: [
+          {
+            start_at: `${tomorrowKey}T09:00:00`,
+            start_time: "09:00",
+            lesson: "Mathématiques",
+            teacher_name: "Mme Exemple",
+            classroom: "B12",
+            canceled: false,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_homework": {
+      attributes: {
+        homework: [
+          {
+            date: yesterdayKey,
+            subject: "Français",
+            description: "Exercice en retard",
+            done: false,
+          },
+          {
+            date: todayKey,
+            subject: "Sciences",
+            description: "À rendre aujourd’hui",
+            done: false,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_period_s_homework": {
+      attributes: {
+        homework: [
+          {
+            date: yesterdayKey,
+            subject: "Français",
+            description: "Exercice en retard",
+            done: false,
+          },
+          {
+            date: tomorrowKey,
+            subject: "Histoire",
+            description: "Réviser le chapitre",
+            done: false,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_evaluations": {
+      attributes: {
+        evaluations: [
+          {
+            date: tomorrowKey,
+            subject: "Anglais",
+            name: "Vocabulaire",
+            acquisitions: [],
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_averages": {
+      attributes: {
+        averages: [{ subject: "Mathématiques", average: 15, class: 12 }],
+      },
+    },
+    "sensor.pronote_lea_averages_trimestre_1": {
+      attributes: {
+        averages: [{ subject: "Mathématiques", average: 13, class: 11 }],
+      },
+    },
+    "sensor.pronote_lea_previous_periods": {
+      attributes: {
+        periods: [
+          {
+            id: "trimestre_1",
+            name: "Trimestre 1",
+            start: "2025-09-01",
+            end: "2025-12-20",
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_absences": {
+      attributes: {
+        absences: [
+          {
+            from: `${todayKey}T08:00:00`,
+            to: `${todayKey}T12:00:00`,
+            hours: 4,
+            days: 0.5,
+            reason: "maladie & repos",
+            justified: false,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_absences_trimestre_1": {
+      attributes: {
+        absences: [
+          {
+            from: `${yesterdayKey}T08:00:00`,
+            to: `${yesterdayKey}T09:00:00`,
+            hours: 1,
+            days: 0.1,
+            reason: "Rendez-vous",
+            justified: true,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_delays": {
+      attributes: {
+        delays: [
+          {
+            date: yesterdayKey,
+            minutes: 10,
+            reasons: "Transport",
+            justified: false,
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_punishments_trimestre_1": {
+      attributes: {
+        punishments: [
+          {
+            date: yesterdayKey,
+            nature: "Observation",
+            duration: "1 heure",
+            homework: "Travail de réflexion",
+            reasons: "Bavardage",
+          },
+        ],
+      },
+    },
+    "sensor.pronote_lea_server_status": {
+      state: "maintenance",
+      attributes: { last_checked: new Date().toISOString() },
+    },
   };
   const generated = await strategy.generate({}, { states });
 
@@ -89,6 +253,11 @@ async function main() {
   assert.ok(
     generated.button_card_templates.pronote_core.triggers_update.includes(
       "select.pronote_dashboard_enfant_2",
+    ),
+  );
+  assert.ok(
+    generated.button_card_templates.pronote_core.triggers_update.includes(
+      "sensor.pronote_lea_server_status",
     ),
   );
   assert.ok(
@@ -130,6 +299,44 @@ async function main() {
   assert.match(cantineHtml, /Poulet rôti/);
   assert.match(cantineHtml, /Fruit frais/);
   assert.doesNotMatch(cantineHtml, /\[object Object\]/);
+
+  const renderCard = (marker) => {
+    const template = templates.find(
+      (value) => typeof value === "string" && value.includes(marker),
+    );
+    assert.ok(template, `Card template containing "${marker}" was not generated`);
+    return new Function(
+      "states",
+      "entity",
+      "variables",
+      "hass",
+      template.slice(3, -3),
+    )(states, undefined, { css: "" }, {});
+  };
+  const agendaHtml = renderCard("Agenda de la semaine");
+  assert.match(agendaHtml, /Mathématiques/);
+  assert.match(agendaHtml, /Histoire/);
+  assert.match(agendaHtml, /Anglais/);
+  assert.match(agendaHtml, /Évaluation/);
+
+  const summaryHtml = renderCard("À retenir aujourd’hui");
+  assert.match(summaryHtml, /1 devoir en retard/);
+  assert.match(summaryHtml, /Cours annulé aujourd’hui/);
+  assert.match(summaryHtml, /1<\/b><span>devoir à rendre/);
+
+  const evolutionHtml = renderCard("Progression par matière");
+  assert.match(evolutionHtml, /\+2,00/);
+  assert.match(evolutionHtml, /classe 12,00/);
+
+  const vieHtml = renderCard("Vie scolaire");
+  assert.match(vieHtml, /2<\/b><span>absences/);
+  assert.match(vieHtml, /Trimestre 1/);
+  assert.match(vieHtml, /maladie &amp; repos/);
+  assert.match(vieHtml, /Travail de réflexion/);
+
+  const statusHtml = renderCard("Connexion et actualisation");
+  assert.match(statusHtml, /Maintenance Pronote/);
+  assert.match(statusHtml, /Dernière synchronisation des données/);
 }
 
 main().catch((error) => {
