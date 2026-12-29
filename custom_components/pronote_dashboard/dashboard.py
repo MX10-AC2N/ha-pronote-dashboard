@@ -27,10 +27,7 @@ async def async_ensure_dashboard(hass: HomeAssistant) -> None:
         return
 
     try:
-        from homeassistant.components.lovelace.const import (
-            LOVELACE_DATA,
-            ConfigNotFound,
-        )
+        from homeassistant.components.lovelace.const import LOVELACE_DATA
         from homeassistant.components.lovelace.dashboard import (
             DashboardsCollection,
             LovelaceStorage,
@@ -110,6 +107,8 @@ async def _async_set_strategy_config(
     just_created: bool,
 ) -> None:
     """Écrit la config de stratégie du dashboard (fichier .storage/lovelace.<url>)."""
+    from homeassistant.components.lovelace.const import ConfigNotFound
+
     strategy_config = {"strategy": {"type": STRATEGY_TYPE}}
 
     # Objet "vivant" géré par HA au démarrage ; sinon on en instancie un
