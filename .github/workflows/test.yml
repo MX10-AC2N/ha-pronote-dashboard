@@ -30,4 +30,6 @@ jobs:
       - name: Run tests
         env:
           PYTHONPATH: ${{ github.workspace }}
-        run: pytest tests/ -v --tb=short
+        run: |
+          node tests/check_dashboard_strategy.cjs
+          pytest tests/ -v --tb=short

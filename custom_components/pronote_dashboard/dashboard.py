@@ -12,7 +12,7 @@ _LOGGER = logging.getLogger(__name__)
 DASHBOARD_URL_PATH = "pronote-dashboard"
 DASHBOARD_TITLE = "Pronote"
 DASHBOARD_ICON = "mdi:school"
-STRATEGY_TYPE = "custom:pronote-dashboard-strategy"
+STRATEGY_TYPE = "custom:pronote"
 
 
 async def async_ensure_dashboard(hass: HomeAssistant) -> None:
