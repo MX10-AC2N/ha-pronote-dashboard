@@ -27,7 +27,10 @@ async def async_ensure_dashboard(hass: HomeAssistant) -> None:
         return
 
     try:
-        from homeassistant.components.lovelace.const import LOVELACE_DATA
+        from homeassistant.components.lovelace.const import (
+            LOVELACE_DATA,
+            ConfigNotFound,
+        )
         from homeassistant.components.lovelace.dashboard import (
             DashboardsCollection,
             LovelaceStorage,
@@ -128,7 +131,10 @@ async def _async_set_strategy_config(
             return
 
     try:
-        current = await storage.async_load()
+        try:
+            current = await storage.async_load(False)
+        except ConfigNotFound:
+            current = None
         if (
             isinstance(current, dict)
             and (current.get("strategy") or {}).get("type") == STRATEGY_TYPE
