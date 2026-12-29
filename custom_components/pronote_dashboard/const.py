@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "pronote_dashboard"
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 CONF_CHILDREN = "children"
 CONF_SLUG = "slug"
@@ -27,6 +27,7 @@ ATTR_CONFIG_ENTITY_ID = "config_entity_id"
 # Period-specific grades/averages are discovered dynamically via Object.keys(states)
 CORE_SENSOR_SUFFIXES: tuple[str, ...] = (
     "today_s_timetable",
+    "tomorrow_s_timetable",
     "next_day_s_timetable",
     "period_s_timetable",
     "grades",
@@ -48,7 +49,6 @@ CORE_SENSOR_SUFFIXES: tuple[str, ...] = (
 
 # Known suffixes for prefix derivation from any Pronote sensor entity_id
 KNOWN_SENSOR_SUFFIXES: tuple[str, ...] = CORE_SENSOR_SUFFIXES + (
-    "tomorrow_s_timetable",
     "overall_average_trimestre_1",
     "overall_average_trimestre_2",
     "overall_average_semestre_1",

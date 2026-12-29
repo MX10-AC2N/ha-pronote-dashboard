@@ -74,7 +74,7 @@ async function main() {
         ],
       },
     },
-    "sensor.pronote_lea_lessons_today": {
+    "sensor.pronote_lea_today_s_timetable": {
       attributes: {
         updated_at: new Date().toISOString(),
         lessons: [
@@ -87,7 +87,7 @@ async function main() {
         ],
       },
     },
-    "sensor.pronote_lea_lessons_tomorrow": {
+    "sensor.pronote_lea_tomorrow_s_timetable": {
       attributes: {
         lessons: [
           {
@@ -237,6 +237,27 @@ async function main() {
   );
   const tabs = cards.filter((card) => card.template === "pronote_tab");
   assert.deepEqual(tabs.map((card) => card.name), ["Léa", "Max"]);
+  assert.ok(tabs.every((card) => card.grid_options.columns === 4));
+  const sections = generated.views[0].sections;
+  assert.equal(sections.length, 8);
+  assert.equal(sections[2].column_span, 3);
+  assert.deepEqual(
+    sections[2].cards.map((card) => card.grid_options.columns),
+    [8, 4],
+  );
+  assert.equal(sections[3].column_span, 3);
+  assert.deepEqual(
+    sections[3].cards.map((card) => card.grid_options.columns),
+    [8, 4],
+  );
+  assert.ok(sections.slice(4).every((section) => section.column_span === 3));
+  assert.ok(
+    sections
+      .slice(4)
+      .every((section) =>
+        section.cards.every((card) => card.grid_options.columns === 6),
+      ),
+  );
   const isSelected = new Function(
     "entity",
     "name",
@@ -337,6 +358,14 @@ async function main() {
   const statusHtml = renderCard("Connexion et actualisation");
   assert.match(statusHtml, /Maintenance Pronote/);
   assert.match(statusHtml, /Dernière synchronisation des données/);
+
+  const heroHtml = renderCard("hero-name");
+  assert.match(heroHtml, /Léa/);
+  assert.match(heroHtml, /Mathématiques/);
+  assert.match(heroHtml, /3 devoirs/);
+  assert.match(heroHtml, /Réveil Pronote/);
+  assert.match(heroHtml, /Non configuré/);
+  assert.doesNotMatch(heroHtml, /07:30|06:30/);
 }
 
 main().catch((error) => {

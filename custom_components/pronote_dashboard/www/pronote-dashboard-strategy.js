@@ -64,7 +64,7 @@ class PronoteDashboardStrategy extends HTMLElement {
 
     // ── Triggers update ───────────────────────────────────────
     const sensorSuffixes = [
-      "today_s_timetable", "next_day_s_timetable", "period_s_timetable",
+      "today_s_timetable", "tomorrow_s_timetable", "next_day_s_timetable", "period_s_timetable",
       "grades", "averages", "overall_average",
       "overall_average_trimestre_1", "overall_average_trimestre_2",
       "overall_average_semestre_1",
@@ -98,15 +98,15 @@ class PronoteDashboardStrategy extends HTMLElement {
     // ── CSS partagé ───────────────────────────────────────────
     const css = raw`<style>
   ha-icon { margin:0 !important; flex:none; }
-  .t { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:700; margin-bottom:12px; }
-  .t .ic { width:34px; height:34px; border-radius:11px; display:flex; align-items:center; justify-content:center; color:#fff; }
+  .t { display:flex; align-items:center; gap:11px; font-size:15px; font-weight:750; letter-spacing:-.02em; margin-bottom:16px; }
+  .t .ic { width:38px; height:38px; border-radius:13px; display:flex; align-items:center; justify-content:center; color:#fff; }
   .t .ic ha-icon { --mdc-icon-size:20px; }
   .t .droite { margin-left:auto; font-size:12px; font-weight:500; opacity:.65; }
-  .row { display:flex; align-items:center; gap:12px; padding:9px 12px; border-radius:14px; background:rgba(127,127,127,.09); margin-bottom:7px; }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 13px; border-radius:16px; background:var(--secondary-background-color,rgba(127,127,127,.07)); border:1px solid var(--divider-color,rgba(127,127,127,.10)); margin-bottom:8px; }
   .grow { flex:1; min-width:0; }
   .mat { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
-  .sub { font-size:12px; opacity:.65; }
-  .pill { font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; white-space:nowrap; }
+  .sub { font-size:12px; line-height:1.45; color:var(--secondary-text-color); }
+  .pill { font-size:10px; font-weight:750; padding:4px 9px; border-radius:999px; white-space:nowrap; letter-spacing:.02em; }
   .h { display:flex; flex-direction:column; align-items:center; min-width:46px; font-variant-numeric:tabular-nums; }
   .h span { font-size:11px; opacity:.6; }
   .annule .mat { text-decoration:line-through; opacity:.6; }
@@ -117,17 +117,17 @@ class PronoteDashboardStrategy extends HTMLElement {
   .bar { position:relative; height:8px; border-radius:99px; background:rgba(127,127,127,.2); margin-top:6px; }
   .fill { position:absolute; left:0; top:0; bottom:0; border-radius:99px; }
   .mark { position:absolute; top:-3px; width:3px; height:14px; border-radius:2px; background:var(--primary-text-color); opacity:.7; }
-  .jour { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; opacity:.6; margin:12px 0 6px; }
+  .jour { font-size:11px; font-weight:750; text-transform:uppercase; letter-spacing:.09em; color:var(--secondary-text-color); margin:16px 0 8px; }
   .jour:first-of-type { margin-top:0; }
   .vide { text-align:center; padding:18px; opacity:.6; }
   .alerte { padding:8px 12px; border-radius:12px; background:rgba(229,57,53,.15); color:#e53935; font-weight:600; margin-bottom:10px; }
   .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
-  .stat { text-align:center; padding:10px 4px; border-radius:14px; background:rgba(127,127,127,.09); }
-  .stat b { display:block; font-size:22px; }
-  .stat span { font-size:11px; opacity:.65; }
+  .stat { text-align:center; padding:12px 6px; border-radius:16px; background:var(--secondary-background-color,rgba(127,127,127,.07)); border:1px solid var(--divider-color,rgba(127,127,127,.10)); }
+  .stat b { display:block; font-size:22px; letter-spacing:-.04em; }
+  .stat span { font-size:10px; color:var(--secondary-text-color); }
   .dot { width:10px; height:10px; border-radius:50%; flex:none; }
   .acq { display:inline-block; font-size:10px; font-weight:800; padding:2px 6px; border-radius:6px; margin:3px 3px 0 0; color:#fff; }
-  .menu { padding:10px 12px; border-radius:14px; background:rgba(127,127,127,.09); margin-bottom:8px; }
+  .menu { padding:12px 14px; border-radius:16px; background:var(--secondary-background-color,rgba(127,127,127,.07)); border:1px solid var(--divider-color,rgba(127,127,127,.10)); margin-bottom:8px; }
   .menu div { margin-top:3px; }
   input.sel { display:none; }
   .panel { display:none; }
@@ -142,6 +142,27 @@ class PronoteDashboardStrategy extends HTMLElement {
   .tabs label { min-width:34px; height:30px; padding:0 8px; border-radius:9px; display:flex; align-items:center; justify-content:center; cursor:pointer; background:rgba(127,127,127,.16); font-size:12px; font-weight:700; user-select:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
   .tabs label:hover { background:rgba(127,127,127,.3); }
   .tabs label.on { background:#0ea5e9; color:#fff; cursor:default; }
+  .hero { position:relative; overflow:hidden; padding:26px; border-radius:26px; color:#fff; background:linear-gradient(118deg,#111827 0%,#172554 52%,#4338ca 100%); }
+  .hero:after { content:""; position:absolute; width:340px; height:340px; right:-120px; top:-200px; border-radius:50%; background:radial-gradient(circle,rgba(129,140,248,.42),transparent 68%); pointer-events:none; }
+  .hero-top { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:22px; }
+  .hero-kicker { font-size:10px; font-weight:800; letter-spacing:.16em; text-transform:uppercase; opacity:.72; }
+  .hero-name { margin-top:5px; font-size:clamp(25px,3vw,36px); font-weight:800; line-height:1.06; letter-spacing:-.045em; }
+  .hero-meta { margin-top:8px; font-size:13px; opacity:.72; }
+  .hero-score { position:relative; z-index:1; min-width:118px; text-align:center; }
+  .hero-score strong { display:block; font-size:36px; line-height:1; letter-spacing:-.06em; }
+  .hero-score span { display:block; margin-top:7px; font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; opacity:.68; }
+  .hero-metrics { position:relative; z-index:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
+  .hero-metric { min-width:0; padding:12px 13px; border:1px solid rgba(255,255,255,.13); border-radius:16px; background:rgba(255,255,255,.085); }
+  .hero-label { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; opacity:.66; }
+  .hero-value { margin-top:5px; overflow:hidden; font-size:14px; font-weight:750; text-overflow:ellipsis; white-space:nowrap; }
+  .hero-detail { overflow:hidden; margin-top:3px; font-size:11px; opacity:.66; text-overflow:ellipsis; white-space:nowrap; }
+  @media (max-width:700px) {
+    .hero { padding:20px; }
+    .hero-top { align-items:flex-start; margin-bottom:18px; }
+    .hero-score { min-width:84px; }
+    .hero-score strong { font-size:30px; }
+    .hero-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
 </style>`;
 
     // ── Template : Emploi du temps ────────────────────────────
@@ -156,7 +177,7 @@ ${resolveJs}
   const demK = iso(dem);
   const parJour = {};
   for (const c of lecons('period_s_timetable')) (parJour[cle(c)] = parJour[cle(c)] || []).push(c);
-  for (const e of ['today_s_timetable', 'next_day_s_timetable']) { const l = lecons(e); if (l.length) parJour[cle(l[0])] = l; }
+  for (const e of ['today_s_timetable', 'tomorrow_s_timetable', 'next_day_s_timetable']) { const l = lecons(e); if (l.length) parJour[cle(l[0])] = l; }
   const dates = Object.keys(parJour).filter(k => k >= ajK).sort().slice(0, 7);
   const entete = (titre, sous, nav) => \`<div class="t"><div class="ic" style="background:#4f46e5"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>
     <div style="line-height:1.15">\${titre}<div class="sub" style="font-weight:500">\${sous}</div></div>\${nav || ''}</div>\`;
@@ -426,7 +447,7 @@ ${resolveJs}
   const events = [];
   const seen = new Set();
   const nowTime = today.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  for (const suffix of ['lessons_today', 'lessons_tomorrow', 'lessons_next_day', 'period_s_timetable']) {
+  for (const suffix of ['today_s_timetable', 'tomorrow_s_timetable', 'next_day_s_timetable', 'period_s_timetable']) {
     const lessons = (((states[p + suffix] || {}).attributes || {}).lessons || []);
     for (const lesson of lessons) {
       const key = dateKey(lesson.start_at);
@@ -490,7 +511,7 @@ ${resolveJs}
 ${resolveJs}
   const today = new Date();
   const todayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-  const lessons = (((states[p + 'lessons_today'] || {}).attributes || {}).lessons || []);
+  const lessons = (((states[p + 'today_s_timetable'] || {}).attributes || {}).lessons || []);
   const homeworkSeen = new Set();
   const homework = [
     ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
@@ -558,7 +579,7 @@ ${resolveJs}
     // ── Template : État des données ──────────────────────────
     const statusHtml = fix(raw`[[[
 ${resolveJs}
-  const timetable = states[p + 'lessons_today'];
+  const timetable = states[p + 'today_s_timetable'];
   const updatedAt = timetable && timetable.attributes ? timetable.attributes.updated_at : null;
   const server = states[p + 'server_status'];
   const serverState = server ? server.state : 'unknown';
@@ -631,6 +652,7 @@ ${resolveJs}
   const at = (e, a) => states[p + e] ? states[p + e].attributes[a] : null;
   const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
   const ok = v => v !== null && v !== undefined && !['unknown', 'unavailable', ''].includes(String(v));
+      const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let t = 0, n = 0;
   for (const m of (at('averages', 'averages') || [])) {
     const v = num(m.average), sur = num(m.out_of) || 20;
@@ -642,9 +664,31 @@ ${resolveJs}
   const fmt = v => v.toFixed(2).replace('.', ',');
   const moy = officielle !== null ? fmt(officielle) : n ? fmt(t / n) : passee ? fmt(num(states[passee].state)) : '–';
   const moyLab = officielle === null && !n && passee ? 'Moyenne générale ' + court(passee) : 'Moyenne générale';
-  // Next alarm from Pronote sensor when available
+  const now = Date.now();
+  const dateKey = date => {
+    const value = new Date(date);
+    if (!Number.isFinite(value.getTime())) return '';
+    return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+  };
+  const localTodayKey = dateKey(new Date());
+  const tomorrowDate = new Date();
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrowKey = dateKey(tomorrowDate);
+  const candidates = [
+    ...(at('today_s_timetable', 'lessons') || []),
+    ...(at('tomorrow_s_timetable', 'lessons') || []),
+    ...(at('next_day_s_timetable', 'lessons') || []),
+  ].map(lesson => {
+    const key = dateKey(lesson.start_at);
+    const label = key === localTodayKey ? "Aujourd'hui" : key === tomorrowKey ? 'Demain' : new Date(lesson.start_at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return { ...lesson, dayLabel: label };
+  }).filter(lesson => {
+    const end = new Date(lesson.end_at || lesson.start_at).getTime();
+    return !lesson.canceled && Number.isFinite(end) && end >= now;
+  }).sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
+  const nextLesson = candidates[0];
   const alarmRaw = st('next_alarm');
-  let reveil = '–', debut = '–';
+  let reveil = 'Non configuré';
   if (ok(alarmRaw)) {
     try {
       const ad = new Date(alarmRaw);
@@ -653,60 +697,65 @@ ${resolveJs}
       }
     } catch (e) {}
   }
-  const prochains = (at('next_day_s_timetable', 'lessons') || []).filter(c => !c.canceled);
-  const premier = prochains.length ? prochains[0] : null;
-  if (premier) {
-    debut = premier.start_time || debut;
-    if (reveil === '–') {
-      reveil = premier.start_time >= '09:00' ? '07:30' : '06:30';
-    }
-  }
   const classe = st('class') || at('class', 'class_name') || '';
   const periode = st('current_period') || '';
-  // Discussions / messages non lus
   const discState = states[p + 'discussions'];
   const unreadMsg = discState
-    ? (num(st('discussions')) ?? ((discState.attributes && (discState.attributes.unread_messages || discState.attributes.unread)) || 0))
+    ? (num(st('discussions')) ?? num(discState.attributes && (discState.attributes.unread_messages || discState.attributes.unread)) ?? 0)
     : 0;
-  const discCount = discState && discState.attributes ? (discState.attributes.discussions_count || discState.attributes.count || 0) : 0;
-  // Devoirs à faire
-  const hw = ((states[p + 'homework'] || {}).attributes || {}).homework
-    || ((states[p + 'period_s_homework'] || {}).attributes || {}).homework
-    || [];
+  const hwSeen = new Set();
+  const hw = [
+    ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
+    ...((((states[p + 'period_s_homework'] || {}).attributes || {}).homework) || []),
+  ].filter(item => {
+    const key = [item.date, item.subject, item.short_description || item.description].join('|');
+    if (hwSeen.has(key)) return false;
+    hwSeen.add(key);
+    return true;
+  });
   const hwTodo = hw.filter(h => !h.done && !h.finished).length;
   const infos = ((states[p + 'information_and_surveys'] || {}).attributes || {}).information_and_surveys || [];
   const nonLues = infos.filter(i => !i.read).length;
+  const greeting = new Date().getHours() < 12 ? 'Bonjour' : new Date().getHours() < 18 ? 'Bon après-midi' : 'Bonsoir';
+  const nextTitle = nextLesson ? esc(nextLesson.lesson || 'Cours') : 'Aucun cours proche';
+  const nextDetail = nextLesson
+    ? esc(nextLesson.dayLabel + ' · ' + (nextLesson.start_time || 'horaire à confirmer') + (nextLesson.classroom ? ' · salle ' + nextLesson.classroom : ''))
+    : 'Votre emploi du temps est à jour';
   return variables.css + \`
-  <div style="padding:18px 18px 14px;background:linear-gradient(135deg,#0ea5e9 0%,#6366f1 55%,#7c3aed 100%);color:#fff;border-radius:22px">
-    <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:14px">
+  <div class="hero">
+    <div class="hero-top">
       <div style="flex:1;min-width:0">
-        <div style="font-size:22px;font-weight:800;line-height:1.15">\${prenom}</div>
-        <div style="opacity:.85;font-size:13px;margin-top:3px">\${classe}\${periode ? ' · ' + periode : ''}\${etablissement ? ' · ' + etablissement : ''}</div>
+        <div class="hero-kicker">\${greeting} · PRONOTE</div>
+        <div class="hero-name">\${esc(prenom)}</div>
+        <div class="hero-meta">\${[classe, periode, etablissement].filter(Boolean).map(esc).join(' · ') || 'Espace scolaire'}</div>
       </div>
-      <div style="text-align:right">
-        <div style="font-size:28px;font-weight:800;line-height:1">\${moy}</div>
-        <div style="font-size:11px;opacity:.85">\${moyLab}</div>
-      </div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
-      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
-        <div style="font-size:16px;font-weight:700">\${reveil}</div>
-        <div style="font-size:10px;opacity:.85">Réveil</div>
-      </div>
-      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
-        <div style="font-size:16px;font-weight:700">\${debut}</div>
-        <div style="font-size:10px;opacity:.85">Prochain cours</div>
-      </div>
-      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
-        <div style="font-size:16px;font-weight:700">\${hwTodo}</div>
-        <div style="font-size:10px;opacity:.85">Devoirs</div>
-      </div>
-      <div style="background:rgba(255,255,255,.15);border-radius:12px;padding:8px 6px;text-align:center">
-        <div style="font-size:16px;font-weight:700">\${(unreadMsg || 0) + (nonLues || 0)}</div>
-        <div style="font-size:10px;opacity:.85">Non lus</div>
+      <div class="hero-score">
+        <strong>\${moy}</strong>
+        <span>\${esc(moyLab)} · /20</span>
       </div>
     </div>
-    \${(unreadMsg > 0 || discCount > 0) ? \`<div style="margin-top:10px;font-size:12px;opacity:.9">💬 \${unreadMsg} message\${unreadMsg > 1 ? 's' : ''} non lu\${unreadMsg > 1 ? 's' : ''}\${discCount ? ' · ' + discCount + ' discussion' + (discCount > 1 ? 's' : '') : ''}</div>\` : ''}
+    <div class="hero-metrics">
+      <div class="hero-metric">
+        <div class="hero-label">Prochain cours</div>
+        <div class="hero-value">\${nextTitle}</div>
+        <div class="hero-detail">\${nextDetail}</div>
+      </div>
+      <div class="hero-metric">
+        <div class="hero-label">Travail à faire</div>
+        <div class="hero-value">\${hwTodo} devoir\${hwTodo === 1 ? '' : 's'}</div>
+        <div class="hero-detail">Devoirs non terminés</div>
+      </div>
+      <div class="hero-metric">
+        <div class="hero-label">À consulter</div>
+        <div class="hero-value">\${(unreadMsg || 0) + nonLues} élément\${(unreadMsg || 0) + nonLues === 1 ? '' : 's'}</div>
+        <div class="hero-detail">\${unreadMsg || 0} message\${unreadMsg === 1 ? '' : 's'} · \${nonLues} info\${nonLues === 1 ? '' : 's'}</div>
+      </div>
+      <div class="hero-metric">
+        <div class="hero-label">Réveil Pronote</div>
+        <div class="hero-value">\${reveil}</div>
+        <div class="hero-detail">Prochaine alarme enregistrée</div>
+      </div>
+    </div>
   </div>\`;
 ]]]`);
 
@@ -739,11 +788,12 @@ ${resolveJs}
         template: "pronote_core",
         styles: {
           card: [
-            { padding: "16px" },
-            { "border-radius": "22px" },
-            { background: "linear-gradient(160deg, rgba(127,127,127,0.10), rgba(127,127,127,0.03))" },
-            { border: "1px solid rgba(127,127,127,0.18)" },
-            { "box-shadow": "0 10px 30px rgba(0,0,0,0.18)" },
+            { padding: "18px" },
+            { "border-radius": "24px" },
+            { background: "var(--ha-card-background, var(--card-background-color, #fff))" },
+            { border: "1px solid var(--divider-color, rgba(127,127,127,0.14))" },
+            { "box-shadow": "0 8px 28px rgba(15,23,42,0.08)" },
+            { transition: "box-shadow 180ms ease, transform 180ms ease" },
             { cursor: "default" },
             { "pointer-events": "auto" },
           ],
@@ -766,9 +816,13 @@ ${resolveJs}
         show_name: true, show_icon: false, show_state: false,
         styles: {
           card: [
-            { padding: "10px 16px" },
-            { "border-radius": "14px" },
+            { padding: "11px 16px" },
+            { "border-radius": "16px" },
+            { background: "var(--ha-card-background, var(--card-background-color, #fff))" },
+            { border: "1px solid var(--divider-color, rgba(127,127,127,0.16))" },
+            { "box-shadow": "none" },
             { "font-weight": "700" },
+            { "min-height": "46px" },
           ],
           name: [{ "font-size": "14px" }],
         },
@@ -777,9 +831,10 @@ ${resolveJs}
           value: "[[[ return !!entity && entity.state === name ]]]",
           styles: {
             card: [
-              { background: "#0ea5e9" },
+              { background: "linear-gradient(120deg, #0284c7, #4f46e5)" },
               { color: "#fff" },
-              { "box-shadow": "0 4px 14px rgba(14,165,233,.35)" },
+              { border: "1px solid transparent" },
+              { "box-shadow": "0 6px 18px rgba(79,70,229,.24)" },
             ],
           },
         }],
@@ -793,6 +848,7 @@ ${resolveJs}
       template: "pronote_tab",
       name: child.name,
       entity: SEL,
+      grid_options: { columns: 4, rows: 1 },
       tap_action: {
         action: "call-service",
         service: "select.select_option",
@@ -801,10 +857,10 @@ ${resolveJs}
     }));
 
     // ── Vues ──────────────────────────────────────────────────
-    const card = (template, html) => ({
+    const card = (template, html, columns = "full") => ({
       type: "custom:button-card",
       template,
-      grid_options: { columns: "full", rows: "auto" },
+      grid_options: { columns, rows: "auto" },
       custom_fields: { html },
     });
 
@@ -817,31 +873,52 @@ ${resolveJs}
       sections: [
         { type: "grid", column_span: 3, cards: tabsCards },
         { type: "grid", column_span: 3, cards: [card("pronote_hero", heroHtml)] },
-        { type: "grid", column_span: 3, cards: [card("pronote_base", agendaHtml)] },
         {
           type: "grid",
+          column_span: 3,
           cards: [
-            card("pronote_base", summaryHtml),
-            card("pronote_edt", edtHtml),
-            card("pronote_base", cantineHtml),
+            card("pronote_base", agendaHtml, 8),
+            card("pronote_base", summaryHtml, 4),
           ],
         },
         {
           type: "grid",
+          column_span: 3,
           cards: [
-            card("pronote_base", evalHtml),
-            card("pronote_base", notesHtml),
-            card("pronote_base", moyHtml),
+            card("pronote_edt", edtHtml, 8),
+            card("pronote_base", cantineHtml, 4),
           ],
         },
         {
           type: "grid",
+          column_span: 3,
           cards: [
-            card("pronote_base", evolutionHtml),
-            card("pronote_base", devoirsHtml),
-            card("pronote_base", infosHtml),
-            card("pronote_base", vieHtml),
-            card("pronote_base", statusHtml),
+            card("pronote_base", evalHtml, 6),
+            card("pronote_base", notesHtml, 6),
+          ],
+        },
+        {
+          type: "grid",
+          column_span: 3,
+          cards: [
+            card("pronote_base", moyHtml, 6),
+            card("pronote_base", evolutionHtml, 6),
+          ],
+        },
+        {
+          type: "grid",
+          column_span: 3,
+          cards: [
+            card("pronote_base", devoirsHtml, 6),
+            card("pronote_base", infosHtml, 6),
+          ],
+        },
+        {
+          type: "grid",
+          column_span: 3,
+          cards: [
+            card("pronote_base", vieHtml, 6),
+            card("pronote_base", statusHtml, 6),
           ],
         },
       ],
