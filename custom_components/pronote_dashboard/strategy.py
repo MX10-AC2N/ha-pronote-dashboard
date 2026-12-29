@@ -15,7 +15,7 @@ STATIC_DIR = f"custom_components/{DOMAIN}/www"
 STRATEGY_FILE = "pronote-dashboard-strategy.js"
 STRATEGY_URL = f"{STATIC_URL_PATH}/{STRATEGY_FILE}"
 # À incrémenter à chaque modification du JS (cache-busting navigateur)
-STRATEGY_VERSION = "2.1.3"
+STRATEGY_VERSION = "2.1.4"
 
 
 async def async_register_static_path(hass: HomeAssistant) -> None:

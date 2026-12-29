@@ -27,8 +27,9 @@ assert.ok(
 async function main() {
   const generated = await strategy.generate({}, {
     states: {
-      "sensor.pronote_dashboard_configuration": {
+      "sensor.pronote_dashboard_configuration_2": {
         attributes: {
+          select_entity_id: "select.pronote_dashboard_enfant_2",
           children: [
             {
               slug: "lea",
@@ -45,6 +46,23 @@ async function main() {
   assert.equal(generated.views.length, 1);
   const cards = generated.views[0].sections.flatMap(
     (section) => section.cards || [],
+  );
+  assert.ok(
+    generated.button_card_templates.pronote_core.triggers_update.includes(
+      "sensor.pronote_dashboard_configuration_2",
+    ),
+  );
+  assert.ok(
+    generated.button_card_templates.pronote_core.triggers_update.includes(
+      "select.pronote_dashboard_enfant_2",
+    ),
+  );
+  assert.ok(
+    cards.some(
+      (card) =>
+        card.template === "pronote_tab" &&
+        card.entity === "select.pronote_dashboard_enfant_2",
+    ),
   );
   const templates = cards.flatMap((card) =>
     Object.values(card.custom_fields || {}),

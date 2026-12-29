@@ -12,10 +12,32 @@ const fix = (s) =>
 
 class PronoteDashboardStrategy extends HTMLElement {
   static async generate(config, hass) {
-    const CFG = "sensor.pronote_dashboard_configuration";
-    const SEL = "select.pronote_dashboard_enfant";
-
-    const cfgState = hass.states[CFG];
+    const DEFAULT_CFG = "sensor.pronote_dashboard_configuration";
+    const DEFAULT_SEL = "select.pronote_dashboard_enfant";
+    const configEntries = Object.entries(hass.states);
+    const configCandidates = configEntries.filter(
+      ([entityId, state]) =>
+        entityId.startsWith("sensor.") &&
+        Array.isArray(state.attributes?.children) &&
+        (state.attributes?.config_entity_id === entityId ||
+          /_configuration(?:_\d+)?$/.test(entityId)),
+    );
+    const cfgEntry =
+      configCandidates.find(
+        ([entityId, state]) =>
+          state.attributes.config_entity_id === entityId &&
+          state.attributes.children.length > 0,
+      ) ||
+      configCandidates.find(
+        ([, state]) => state.attributes.children.length > 0,
+      ) ||
+      configEntries.find(([entityId]) => entityId === DEFAULT_CFG) ||
+      configCandidates[0];
+    const configEntityId = cfgEntry?.[0] || DEFAULT_CFG;
+    const cfgState = cfgEntry?.[1];
+    const selectEntityId = cfgState?.attributes?.select_entity_id || DEFAULT_SEL;
+    const CFG = configEntityId;
+    const SEL = selectEntityId;
     const children = (cfgState && cfgState.attributes && cfgState.attributes.children) || [];
 
     // ── État vide ─────────────────────────────────────────────
@@ -28,9 +50,13 @@ class PronoteDashboardStrategy extends HTMLElement {
           cards: [{
             type: "markdown",
             content:
-              "## Aucun enfant configuré\n\n" +
-              "Rendez-vous dans **Paramètres → Appareils et services → " +
-              "Pronote Dashboard → Configurer** pour en ajouter.",
+              cfgState
+                ? "## Aucun enfant détecté\n\n" +
+                  "Le capteur de configuration Pronote Dashboard ne publie aucun enfant. " +
+                  "Vérifiez sa configuration, puis rechargez le dashboard."
+                : "## Configuration Pronote indisponible\n\n" +
+                  "Le capteur de configuration Pronote Dashboard n’a pas encore été chargé. " +
+                  "Vérifiez l’intégration et rechargez le dashboard.",
           }],
         }],
       };
@@ -47,15 +73,15 @@ class PronoteDashboardStrategy extends HTMLElement {
       "evaluations", "absences", "delays", "menus",
       "information_and_surveys", "class", "current_period",
     ];
-    const triggers = [SEL, CFG];
+    const triggers = [selectEntityId, configEntityId];
     for (const c of children) {
       for (const suf of sensorSuffixes) triggers.push(`${c.prefix}${suf}`);
     }
 
     // ── Préambule JS commun à chaque carte ────────────────────
     const resolveJs = raw`
-  const CFG = '${CFG}';
-  const SEL = '${SEL}';
+  const CFG = ${JSON.stringify(configEntityId)};
+  const SEL = ${JSON.stringify(selectEntityId)};
   const cfg = states[CFG];
   const children = (cfg && cfg.attributes && cfg.attributes.children) || [];
   const sel = states[SEL];
