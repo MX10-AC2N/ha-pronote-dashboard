@@ -210,6 +210,18 @@ ${resolveJs}
   const menus = (((states[p + 'menus'] || {}).attributes || {}).menus || [])
     .filter(m => (m.is_lunch || m.is_dinner) && m.date >= ajK)
     .sort((a, b) => a.date.localeCompare(b.date) || a.is_dinner - b.is_dinner);
+  const formatItems = items => (Array.isArray(items) ? items : [items])
+    .map(item => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (!item || typeof item !== 'object') return '';
+      const name = typeof item.name === 'string' ? item.name : '';
+      const labels = Array.isArray(item.labels)
+        ? item.labels.map(label => typeof label === 'string' ? label : label && label.name).filter(Boolean).join(' · ')
+        : '';
+      return name && labels ? \`\${name} (\${labels})\` : name || labels;
+    })
+    .filter(Boolean)
+    .join(', ');
   const entete = (titre, sous, nav) => \`<div class="t"><div class="ic" style="background:#ea580c"><ha-icon icon="mdi:silverware-fork-knife"></ha-icon></div>
     <div style="line-height:1.15">\${titre}<div class="sub" style="font-weight:500">\${sous}</div></div>\${nav || ''}</div>\`;
   if (!menus.length) return variables.css + entete('Cantine', '') + \`<div class="vide">Pas de menu publié</div>\`;
@@ -231,7 +243,7 @@ ${resolveJs}
     for (const [key, emoji, label] of plats) {
       const items = m[key];
       if (!items || !items.length) continue;
-      const txt = Array.isArray(items) ? items.join(', ') : String(items);
+      const txt = formatItems(items);
       if (!txt.trim()) continue;
       corps += \`<div class="menu"><b>\${emoji} \${label}</b><div class="sub">\${txt}</div></div>\`;
     }

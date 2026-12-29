@@ -25,29 +25,47 @@ assert.ok(
 );
 
 async function main() {
-  const generated = await strategy.generate({}, {
-    states: {
-      "sensor.pronote_dashboard_configuration_2": {
-        attributes: {
-          select_entity_id: "select.pronote_dashboard_enfant_2",
-          children: [
-            {
-              slug: "lea",
-              name: "Léa",
-              prefix: "sensor.pronote_lea_",
-              school: "École",
-            },
-            {
-              slug: "max",
-              name: "Max",
-              prefix: "sensor.pronote_max_",
-              school: "École",
-            },
-          ],
-        },
+  const states = {
+    "sensor.pronote_dashboard_configuration_2": {
+      attributes: {
+        select_entity_id: "select.pronote_dashboard_enfant_2",
+        children: [
+          {
+            slug: "lea",
+            name: "Léa",
+            prefix: "sensor.pronote_lea_",
+            school: "École",
+          },
+          {
+            slug: "max",
+            name: "Max",
+            prefix: "sensor.pronote_max_",
+            school: "École",
+          },
+        ],
       },
     },
-  });
+    "sensor.pronote_lea_menus": {
+      attributes: {
+        menus: [
+          {
+            date: "2999-01-01",
+            is_lunch: true,
+            is_dinner: false,
+            first_meal: [
+              {
+                name: "Salade verte",
+                labels: [{ name: "Bio", color: "#228833" }],
+              },
+            ],
+            main_meal: [{ name: "Poulet rôti", labels: [] }],
+            dessert: ["Fruit frais"],
+          },
+        ],
+      },
+    },
+  };
+  const generated = await strategy.generate({}, { states });
 
   assert.equal(generated.views.length, 1);
   const cards = generated.views[0].sections.flatMap(
@@ -95,6 +113,23 @@ async function main() {
       );
     }
   }
+  const cantineTemplate = templates.find(
+    (template) =>
+      typeof template === "string" && template.includes("const formatItems"),
+  );
+  assert.ok(cantineTemplate, "Cantine template was not generated");
+  const renderCantine = new Function(
+    "states",
+    "entity",
+    "variables",
+    "hass",
+    cantineTemplate.slice(3, -3),
+  );
+  const cantineHtml = renderCantine(states, undefined, { css: "" }, {});
+  assert.match(cantineHtml, /Salade verte \(Bio\)/);
+  assert.match(cantineHtml, /Poulet rôti/);
+  assert.match(cantineHtml, /Fruit frais/);
+  assert.doesNotMatch(cantineHtml, /\[object Object\]/);
 }
 
 main().catch((error) => {
