@@ -33,3 +33,24 @@ async def test_strategy_is_saved_when_dashboard_config_is_missing(
 
     storage.async_load.assert_awaited_once_with(False)
     storage.async_save.assert_awaited_once_with({"strategy": {"type": STRATEGY_TYPE}})
+
+
+async def test_old_strategy_identifier_is_migrated(hass: HomeAssistant) -> None:
+    """Replace the old strategy type with the registered custom element id."""
+    storage = AsyncMock()
+    storage.async_load.return_value = {
+        "strategy": {"type": "custom:pronote-dashboard-strategy"}
+    }
+    lovelace = SimpleNamespace(dashboards={DASHBOARD_URL_PATH: storage})
+
+    await _async_set_strategy_config(
+        hass,
+        lovelace,
+        {"url_path": DASHBOARD_URL_PATH},
+        object,
+        just_created=False,
+    )
+
+    storage.async_save.assert_awaited_once_with(
+        {"strategy": {"type": "custom:pronote"}}
+    )

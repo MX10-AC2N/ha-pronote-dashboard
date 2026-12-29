@@ -10,7 +10,7 @@
 
 - **Config flow + Options** : ajouter / modifier / supprimer des enfants depuis *Paramètres → Appareils & services → Pronote Dashboard*
 - **Sélecteur de capteur** : choisissez un capteur Pronote, le préfixe est détecté automatiquement
-- **Dashboard auto** : stratégie Lovelace JS (`custom:pronote-dashboard-strategy`), **sans `configuration.yaml`**
+- **Dashboard auto** : stratégie Lovelace JS (`custom:pronote`), **sans `configuration.yaml`**
 - **Onglets** par enfant en haut du tableau de bord (sélection persistée après redémarrage)
 - **Infos premium** :
   - Emploi du temps (navigation multi-jours, cours annulés / en cours)
@@ -47,7 +47,7 @@
 ### Si le dashboard n’apparaît pas
 
 1. *Paramètres → Tableaux de bord → Ajouter un tableau de bord*
-2. Choisir une stratégie : `custom:pronote-dashboard-strategy`
+2. Choisir une stratégie : `custom:pronote`
 3. Ou appeler le service `pronote_dashboard.install_dashboard`, puis redémarrer
 
 ## Entités
