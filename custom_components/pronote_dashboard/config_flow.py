@@ -21,6 +21,12 @@ from .const import (
     KNOWN_SENSOR_SUFFIXES,
 )
 
+# Capteurs des périodes passées : « …_grades_trimestre_1 », etc.
+PERIOD_SENSOR_PATTERN = re.compile(
+    r"_(?:grades|averages|absences|delays|evaluations|punishments|overall_average)"
+    r"_(?:trimestre|semestre|mi_semestre)_\d+$"
+)
+
 
 def _slugify(name: str) -> str:
     slug = name.lower().strip()
@@ -45,6 +51,9 @@ def _prefix_from_entity(entity_id: str) -> str | None:
     if not entity_id.startswith("sensor."):
         return None
     body = entity_id[len("sensor.") :]
+    period = PERIOD_SENSOR_PATTERN.search(body)
+    if period:
+        return "sensor." + body[: period.start()] + "_"
     for suf in sorted(KNOWN_SENSOR_SUFFIXES, key=len, reverse=True):
         if body.endswith("_" + suf):
             return "sensor." + body[: -(len(suf) + 1)] + "_"
@@ -290,6 +299,11 @@ class PronoteDashboardOptionsFlow(config_entries.OptionsFlow):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            # Un capteur choisi remplace l'ancien préfixe resté prérempli.
+            if user_input.get("sensor_entity") and user_input.get(
+                CONF_PREFIX
+            ) == child.get(CONF_PREFIX):
+                user_input = {**user_input, CONF_PREFIX: ""}
             updated, errors = _resolve_child_input(user_input)
             if not errors:
                 updated[CONF_SLUG] = child[CONF_SLUG]

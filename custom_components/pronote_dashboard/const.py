@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "pronote_dashboard"
-VERSION = "2.2.1"
+VERSION = "3.0.0"
 
 CONF_CHILDREN = "children"
 CONF_SLUG = "slug"
@@ -59,4 +59,9 @@ KNOWN_SENSOR_SUFFIXES: tuple[str, ...] = CORE_SENSOR_SUFFIXES + (
     "averages_trimestre_2",
     "averages_semestre_1",
     "timetable_ical_url",
+    "previous_periods",
+    "active_periods",
+    "periods",
+    "server_status",
+    "pronote_version",
 )

@@ -13,13 +13,17 @@ DASHBOARD_URL_PATH = "pronote-dashboard"
 DASHBOARD_TITLE = "Pronote"
 DASHBOARD_ICON = "mdi:school"
 STRATEGY_TYPE = "custom:pronote"
+LEGACY_STRATEGY_TYPES = ("custom:pronote-dashboard-strategy",)
 
 
-async def async_ensure_dashboard(hass: HomeAssistant) -> None:
+async def async_ensure_dashboard(hass: HomeAssistant, force: bool = False) -> None:
     """Crée le tableau de bord Pronote dans Lovelace (mode storage) s'il manque.
 
     La collection de dashboards du core n'est pas exposée dans hass.data :
     on instancie la sienne (comme le fait le core pour le dashboard « Map »).
+    ``force`` (service install_dashboard) réécrit la configuration même si
+    l'utilisateur l'a personnalisée.
+
     Un redémarrage est nécessaire pour que le panneau apparaisse dans la barre
     latérale, le listener du core n'étant pas branché sur notre instance.
     """
@@ -96,7 +100,9 @@ async def async_ensure_dashboard(hass: HomeAssistant) -> None:
             )
             return
 
-    await _async_set_strategy_config(hass, lovelace, item, LovelaceStorage, created)
+    await _async_set_strategy_config(
+        hass, lovelace, item, LovelaceStorage, created, force
+    )
 
 
 async def _async_set_strategy_config(
@@ -105,6 +111,7 @@ async def _async_set_strategy_config(
     item: dict,
     lovelace_storage_cls: Any,
     just_created: bool,
+    force: bool = False,
 ) -> None:
     """Écrit la config de stratégie du dashboard (fichier .storage/lovelace.<url>)."""
     from homeassistant.components.lovelace.const import ConfigNotFound
@@ -134,12 +141,15 @@ async def _async_set_strategy_config(
             current = await storage.async_load(False)
         except ConfigNotFound:
             current = None
-        if (
-            isinstance(current, dict)
-            and (current.get("strategy") or {}).get("type") == STRATEGY_TYPE
-        ):
-            _LOGGER.debug("Pronote dashboard: strategy already set")
-            return
+        if current is not None and not force:
+            # On ne remplace qu'un ancien identifiant : un dashboard personnalisé
+            # (« Prendre le contrôle », options de stratégie) est conservé.
+            strategy = (
+                current.get("strategy") if isinstance(current, dict) else None
+            ) or {}
+            if strategy.get("type") not in LEGACY_STRATEGY_TYPES:
+                _LOGGER.debug("Pronote dashboard: existing configuration kept")
+                return
         await storage.async_save(strategy_config)
         _LOGGER.info("Pronote dashboard: strategy %s applied", STRATEGY_TYPE)
     except Exception as err:  # noqa: BLE001

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -90,14 +90,3 @@ class PronoteChildSelect(SelectEntity, RestoreEntity):
         ):
             self._current = last.state
             self.async_write_ha_state()
-
-        self.hass.data.setdefault(DOMAIN, {})["select_entity_id"] = self.entity_id
-
-        @callback
-        def _entry_updated() -> None:
-            self._rebuild_options()
-            self.async_write_ha_state()
-
-        self.async_on_remove(
-            self._entry.add_update_listener(lambda _hass, _entry: _entry_updated())
-        )

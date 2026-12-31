@@ -1,963 +1,1564 @@
-/* Pronote Dashboard Strategy — porté depuis dashboard_generator.py
- * Génère un dashboard multi-enfants à la volée depuis les attributs de
- * sensor.pronote_dashboard_configuration.
+/* Pronote Dashboard — stratégie Lovelace + carte autonome.
  *
- * Technique : String.raw + fix() pour préserver les ` et ${} destinés
- * à l'évaluation runtime de button-card.
+ * Contraintes de compatibilité (navigateurs de TV) : ce fichier est écrit en
+ * ES2017 et servi tel quel, sans étape de build.
+ *   - pas de `?.`, `??`, ni de décomposition d'objet `{...x}` ;
+ *   - pas de `gap` sur flexbox, ni de clamp()/min()/max()/inset/aspect-ratio ;
+ *   - aucune dépendance (button-card n'est plus nécessaire).
+ * tests/check_dashboard_strategy.cjs vérifie ces règles.
  */
+(function () {
+  "use strict";
 
-const raw = String.raw;
-const fix = (s) =>
-  s.replace(/\\`/g, "`").replace(/\\\$\{/g, "${");
+  const VERSION = "3.0.0";
+  const STRATEGY_TAG = "ll-strategy-dashboard-pronote";
+  const CARD_TAG = "pronote-dashboard-card";
+  const DEFAULT_CFG = "sensor.pronote_dashboard_configuration";
+  const DEFAULT_SEL = "select.pronote_dashboard_enfant";
+  const ACCENTS = ["#5b5bd6", "#0d9488", "#db2777", "#d97706", "#2563eb"];
+  const MISSING = ["unknown", "unavailable", "", "None"];
 
-class PronoteDashboardStrategy extends HTMLElement {
-  static async generate(config, hass) {
-    const DEFAULT_CFG = "sensor.pronote_dashboard_configuration";
-    const DEFAULT_SEL = "select.pronote_dashboard_enfant";
-    const configEntries = Object.entries(hass.states);
-    const configCandidates = configEntries.filter(
-      ([entityId, state]) =>
-        entityId.startsWith("sensor.") &&
-        Array.isArray(state.attributes?.children) &&
-        (state.attributes?.config_entity_id === entityId ||
-          /_configuration(?:_\d+)?$/.test(entityId)),
+  /* ───────────────────────── Utilitaires ───────────────────────── */
+
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const obj = (v) => (v && typeof v === "object" ? v : {});
+  const pad = (n) => (n < 10 ? "0" + n : String(n));
+  const esc = (v) =>
+    String(v === null || v === undefined ? "" : v).replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]),
     );
-    const cfgEntry =
-      configCandidates.find(
-        ([entityId, state]) =>
-          state.attributes.config_entity_id === entityId &&
-          state.attributes.children.length > 0,
-      ) ||
-      configCandidates.find(
-        ([, state]) => state.attributes.children.length > 0,
-      ) ||
-      configEntries.find(([entityId]) => entityId === DEFAULT_CFG) ||
-      configCandidates[0];
-    const configEntityId = cfgEntry?.[0] || DEFAULT_CFG;
-    const cfgState = cfgEntry?.[1];
-    const selectEntityId = cfgState?.attributes?.select_entity_id || DEFAULT_SEL;
-    const CFG = configEntityId;
-    const SEL = selectEntityId;
-    const children = (cfgState && cfgState.attributes && cfgState.attributes.children) || [];
+  const clean = (v) =>
+    String(v === null || v === undefined ? "" : v)
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const num = (v) => {
+    if (v === null || v === undefined || v === "") return null;
+    const text = String(v).replace(",", ".").trim();
+    return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null;
+  };
+  const fmtNum = (v, digits) => {
+    if (v === null) return "–";
+    return v.toFixed(digits === undefined ? 2 : digits).replace(".", ",");
+  };
+  const plural = (n, one, many) => n + " " + (n > 1 ? many || one + "s" : one);
+  const color = (v, fallback) =>
+    /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || "")) ? v : fallback;
+  const safeUrl = (v) => (/^https?:\/\//i.test(String(v || "")) ? String(v) : "");
 
-    // ── État vide ─────────────────────────────────────────────
-    if (children.length === 0) {
+  const dayKey = (value) => {
+    if (value instanceof Date) {
+      return value.getFullYear() + "-" + pad(value.getMonth() + 1) + "-" + pad(value.getDate());
+    }
+    const match = String(value || "").match(/^\d{4}-\d{2}-\d{2}/);
+    return match ? match[0] : "";
+  };
+  const fromKey = (key) => {
+    const p = key.split("-").map(Number);
+    return new Date(p[0], p[1] - 1, p[2]);
+  };
+  const dayDiff = (key, todayKey) => {
+    const a = key.split("-").map(Number);
+    const b = todayKey.split("-").map(Number);
+    return Math.round(
+      (Date.UTC(a[0], a[1] - 1, a[2]) - Date.UTC(b[0], b[1] - 1, b[2])) / 86400000,
+    );
+  };
+  const frDate = (key, options) => fromKey(key).toLocaleDateString("fr-FR", options);
+  const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const relDay = (key, todayKey) => {
+    const diff = dayDiff(key, todayKey);
+    if (diff === 0) return "Aujourd’hui";
+    if (diff === 1) return "Demain";
+    if (diff === -1) return "Hier";
+    return capitalize(frDate(key, { weekday: "long", day: "numeric", month: "long" }));
+  };
+  const shortDate = (key) => (key ? key.slice(8, 10) + "/" + key.slice(5, 7) : "");
+  const hhmm = (date) => pad(date.getHours()) + ":" + pad(date.getMinutes());
+  const minutesOf = (time) => {
+    const m = String(time || "").match(/^(\d{1,2}):(\d{2})/);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const duration = (minutes) => {
+    if (minutes < 60) return minutes + " min";
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return h + " h" + (m ? " " + pad(m) : "");
+  };
+
+  /* ───────────────────────── Modèle de données ───────────────────────── */
+
+  function findConfig(states) {
+    const candidates = Object.keys(states).filter((id) => {
+      if (id.indexOf("sensor.") !== 0) return false;
+      const attributes = obj(states[id].attributes);
+      return (
+        Array.isArray(attributes.children) &&
+        (attributes.config_entity_id === id || /_configuration(?:_\d+)?$/.test(id))
+      );
+    });
+    const id =
+      candidates.find(
+        (c) => states[c].attributes.config_entity_id === c && states[c].attributes.children.length,
+      ) ||
+      candidates.find((c) => states[c].attributes.children.length) ||
+      candidates[0] ||
+      DEFAULT_CFG;
+    const attributes = obj(obj(states[id]).attributes);
+    return {
+      entityId: id,
+      found: !!states[id],
+      selectEntityId: attributes.select_entity_id || DEFAULT_SEL,
+      children: arr(attributes.children),
+    };
+  }
+
+  function lessonsByDay(states, p) {
+    const read = (suffix) => arr(obj(obj(states[p + suffix]).attributes).lessons);
+    const byDay = {};
+    const group = (list) => {
+      const grouped = {};
+      list.forEach((raw) => {
+        const key = dayKey(raw && raw.start_at);
+        if (key) (grouped[key] = grouped[key] || []).push(raw);
+      });
+      return grouped;
+    };
+    // Les capteurs « jour » sont prioritaires sur le capteur « période ».
+    ["period_s_timetable", "next_day_s_timetable", "tomorrow_s_timetable", "today_s_timetable"].forEach(
+      (suffix) => Object.assign(byDay, group(read(suffix))),
+    );
+    Object.keys(byDay).forEach((key) => {
+      const all = byDay[key];
+      byDay[key] = all
+        .filter(
+          (l) =>
+            !l.canceled ||
+            !all.some((o) => !o.canceled && o.start_at === l.start_at && o.lesson === l.lesson),
+        )
+        .map((l) => ({
+          date: key,
+          start: new Date(l.start_at),
+          end: new Date(l.end_at || l.start_at),
+          startTime: l.start_time || hhmm(new Date(l.start_at)),
+          endTime: l.end_time || hhmm(new Date(l.end_at || l.start_at)),
+          subject: l.lesson || "Cours",
+          teacher: l.teacher_name || "",
+          room: l.classroom || "",
+          canceled: !!l.canceled,
+          status: l.status || "",
+          test: !!l.test,
+          detention: !!l.detention,
+          color: color(l.background_color, "#8b8fa8"),
+        }))
+        .sort((a, b) => a.start - b.start);
+    });
+    return byDay;
+  }
+
+  function homeworkList(states, p) {
+    const seen = new Set();
+    const out = [];
+    ["homework", "period_s_homework"].forEach((suffix) => {
+      arr(obj(obj(states[p + suffix]).attributes).homework).forEach((h) => {
+        if (!h) return;
+        const date = dayKey(h.date);
+        const description = clean(h.description || h.short_description);
+        const subject = h.subject || "Devoir";
+        const id = date + "|" + subject + "|" + description;
+        if (seen.has(id)) return;
+        seen.add(id);
+        out.push({
+          date,
+          subject,
+          description,
+          done: !!h.done,
+          color: color(h.background_color, "#db2777"),
+          files: arr(h.files)
+            .map((f) => ({ name: obj(f).name || "Fichier", url: safeUrl(obj(f).url) }))
+            .filter((f) => f.url),
+        });
+      });
+    });
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /* Périodes connues : suffixes « grades_trimestre_1 », etc. + période courante. */
+  function periods(states, p) {
+    const attr = (id, name) => obj(obj(states[id]).attributes)[name];
+    const ids = [];
+    const pattern = /^(?:grades|averages)_((?:trimestre|semestre|mi_semestre)_\d+)$/;
+    Object.keys(states).forEach((id) => {
+      if (id.indexOf(p) !== 0) return;
+      const match = id.slice(p.length).match(pattern);
+      // Les anciens capteurs « indisponibles » d'une année passée sont ignorés.
+      if (match && states[id].state !== "unavailable" && ids.indexOf(match[1]) < 0) ids.push(match[1]);
+    });
+    ids.sort();
+    const current = obj(states[p + "current_period"]).state;
+    const label = (id) => {
+      const parts = id.split("_");
+      return capitalize(parts.slice(0, -1).join("-")) + " " + parts[parts.length - 1];
+    };
+    const list = ids.map((id) => ({ id, name: label(id), suffix: "_" + id }));
+    list.push({
+      id: "current",
+      name: current && MISSING.indexOf(current) < 0 ? current : "Période actuelle",
+      suffix: "",
+    });
+    return list.map((period) => {
+      const grades = arr(attr(p + "grades" + period.suffix, "grades"))
+        .map((g) => ({
+          date: dayKey(g.date),
+          subject: g.subject || "",
+          comment: clean(g.comment),
+          raw: g.grade === null || g.grade === undefined ? "" : String(g.grade),
+          value: num(g.grade),
+          outOf: num(g.out_of) || 20,
+          coefficient: num(g.coefficient),
+          classAverage: num(g.class_average),
+          min: num(g.min),
+          max: num(g.max),
+        }))
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const averages = arr(attr(p + "averages" + period.suffix, "averages")).map((a) => {
+        const outOf = num(a.out_of) || 20;
+        const to20 = (v) => (num(v) === null ? null : (num(v) * 20) / outOf);
+        return {
+          subject: a.subject || "Matière",
+          value: to20(a.average),
+          classValue: to20(a.class !== undefined ? a.class : a.class_average),
+          color: color(a.background_color, "#8b8fa8"),
+        };
+      });
+      const weighted = averages.filter((a) => a.value !== null);
+      let overall = num(obj(states[p + "overall_average" + period.suffix]).state);
+      const computed = overall === null && weighted.length > 0;
+      if (computed) overall = weighted.reduce((s, a) => s + a.value, 0) / weighted.length;
+      return { id: period.id, name: period.name, grades, averages, overall, computed };
+    });
+  }
+
+  function schoolLife(states, p) {
+    const collect = (kind) => {
+      const pattern = new RegExp("^" + kind + "(?:_(?:trimestre|semestre|mi_semestre)_\\d+)?$");
+      const seen = new Set();
+      const out = [];
+      Object.keys(states)
+        .filter((id) => id.indexOf(p) === 0 && pattern.test(id.slice(p.length)))
+        .sort()
+        .forEach((id) => {
+          arr(obj(states[id].attributes)[kind]).forEach((item) => {
+            const key = JSON.stringify(item);
+            if (!seen.has(key)) {
+              seen.add(key);
+              out.push(item);
+            }
+          });
+        });
+      return out;
+    };
+    const list = (v) =>
+      Array.isArray(v) ? v.join(", ") : clean(v).replace(/['"],\s*['"]/g, ", ").replace(/^\[?['"]|['"]\]?$/g, "");
+    const span = (v) => {
+      const m = String(v || "").match(/^(\d+):(\d{2}):\d{2}$/);
+      return m ? duration(Number(m[1]) * 60 + Number(m[2])) : v && v !== "None" ? v : "";
+    };
+    const absences = collect("absences").map((a) => ({
+      type: "Absence",
+      date: dayKey(a.from),
+      detail: [
+        a.hours ? String(a.hours) : "",
+        dayKey(a.to) && dayKey(a.to) !== dayKey(a.from) ? "jusqu’au " + shortDate(dayKey(a.to)) : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      reason: list(a.reason),
+      justified: !!a.justified,
+    }));
+    const delays = collect("delays").map((d) => ({
+      type: "Retard",
+      date: dayKey(d.date),
+      detail: d.minutes !== null && d.minutes !== undefined ? d.minutes + " min" : "",
+      reason: list(d.justification || d.reasons),
+      justified: !!d.justified,
+    }));
+    const punishments = collect("punishments").map((x) => ({
+      type: "Sanction",
+      date: dayKey(x.date),
+      detail: [x.nature, span(x.duration), x.homework].filter(Boolean).join(" · "),
+      reason: list(x.reasons || x.circumstances),
+      justified: null,
+    }));
+    const events = absences.concat(delays, punishments).sort((a, b) => b.date.localeCompare(a.date));
+    return {
+      events,
+      absences: absences.length,
+      delays: delays.length,
+      punishments: punishments.length,
+      unjustified: absences.concat(delays).filter((e) => !e.justified).length,
+    };
+  }
+
+  function buildModel(states, child, now) {
+    const p = child.prefix || "sensor.pronote_";
+    const attributes = (suffix) => obj(obj(states[p + suffix]).attributes);
+    const state = (suffix) => {
+      const value = obj(states[p + suffix]).state;
+      return value === undefined || MISSING.indexOf(value) >= 0 ? "" : String(value);
+    };
+    const todayKey = dayKey(now);
+    const byDay = lessonsByDay(states, p);
+    const days = Object.keys(byDay).filter((k) => k >= todayKey).sort();
+    const upcoming = [];
+    days.forEach((k) => byDay[k].forEach((l) => !l.canceled && l.end > now && upcoming.push(l)));
+    const next = upcoming[0] || null;
+
+    // Journée mise en avant : aujourd'hui tant qu'il reste un cours, sinon la suivante.
+    let focusDay = null;
+    if (next) focusDay = next.date;
+    else if (byDay[todayKey]) focusDay = todayKey;
+
+    const homework = homeworkList(states, p);
+    const todo = homework.filter((h) => !h.done);
+    const allPeriods = periods(states, p);
+    const current = allPeriods[allPeriods.length - 1];
+    const previous = allPeriods
+      .slice(0, -1)
+      .filter((x) => x.overall !== null)
+      .pop();
+
+    const menus = arr(attributes("menus").menus)
+      .filter((m) => m && (m.is_lunch || m.is_dinner) && dayKey(m.date) >= todayKey)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.is_dinner - b.is_dinner);
+
+    const infos = arr(attributes("information_and_surveys").information_and_surveys)
+      .map((i) => ({
+        title: i.title || "Sans titre",
+        author: i.author || "",
+        date: dayKey(i.creation_date || i.start_date),
+        content: clean(i.content),
+        read: !!i.read,
+        survey: !!i.survey,
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    const discussionAttr = attributes("discussions");
+    const discussions = arr(discussionAttr.discussions).map((d) => {
+      const messages = arr(d.unread_messages);
+      const last = obj(messages[messages.length - 1]);
       return {
-        views: [{
-          title: "Pronote",
-          path: "pronote",
-          icon: "mdi:school",
-          cards: [{
-            type: "markdown",
-            content:
-              cfgState
-                ? "## Aucun enfant détecté\n\n" +
-                  "Le capteur de configuration Pronote Dashboard ne publie aucun enfant. " +
-                  "Vérifiez sa configuration, puis rechargez le dashboard."
-                : "## Configuration Pronote indisponible\n\n" +
-                  "Le capteur de configuration Pronote Dashboard n’a pas encore été chargé. " +
-                  "Vérifiez l’intégration et rechargez le dashboard.",
-          }],
-        }],
+        subject: d.subject || "Sans objet",
+        creator: d.creator || "",
+        unread: Number(d.unread) || 0,
+        excerpt: clean(last.content),
       };
-    }
-
-    // ── Triggers update ───────────────────────────────────────
-    const sensorSuffixes = [
-      "today_s_timetable", "tomorrow_s_timetable", "next_day_s_timetable", "period_s_timetable",
-      "grades", "averages", "overall_average",
-      "overall_average_trimestre_1", "overall_average_trimestre_2",
-      "overall_average_semestre_1",
-      "grades_trimestre_1", "grades_trimestre_2", "grades_semestre_1",
-      "averages_trimestre_1", "averages_trimestre_2", "averages_semestre_1",
-      "evaluations", "absences", "delays", "menus",
-      "information_and_surveys", "class", "current_period",
-    ];
-    const triggers = [selectEntityId, configEntityId];
-    for (const c of children) {
-      for (const suf of sensorSuffixes) triggers.push(`${c.prefix}${suf}`);
-      for (const [entityId] of configEntries) {
-        if (entityId.startsWith(c.prefix)) triggers.push(entityId);
-      }
-    }
-
-    // ── Préambule JS commun à chaque carte ────────────────────
-    const resolveJs = raw`
-  const CFG = ${JSON.stringify(configEntityId)};
-  const SEL = ${JSON.stringify(selectEntityId)};
-  const cfg = states[CFG];
-  const children = (cfg && cfg.attributes && cfg.attributes.children) || [];
-  const sel = states[SEL];
-  const selectedName = (sel && sel.state && sel.state !== 'unknown' && sel.state !== 'unavailable') ? sel.state : (children[0] && children[0].name);
-  const child = children.find(c => c.name === selectedName) || children[0] || {};
-  const p = child.prefix || 'sensor.pronote_';
-  const prenom = child.name || 'Élève';
-  const etablissement = child.school || '';
-`;
-
-    // ── CSS partagé ───────────────────────────────────────────
-    const css = raw`<style>
-  ha-icon { margin:0 !important; flex:none; }
-  .t { display:flex; align-items:center; gap:11px; font-size:15px; font-weight:750; letter-spacing:-.02em; margin-bottom:16px; }
-  .t .ic { width:38px; height:38px; border-radius:13px; display:flex; align-items:center; justify-content:center; color:#fff; }
-  .t .ic ha-icon { --mdc-icon-size:20px; }
-  .t .droite { margin-left:auto; font-size:12px; font-weight:500; opacity:.65; }
-  .row { display:flex; align-items:center; gap:12px; padding:11px 13px; border-radius:16px; background:var(--secondary-background-color,rgba(127,127,127,.07)); border:1px solid var(--divider-color,rgba(127,127,127,.10)); margin-bottom:8px; }
-  .grow { flex:1; min-width:0; }
-  .mat { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
-  .sub { font-size:12px; line-height:1.45; color:var(--secondary-text-color); }
-  .pill { font-size:10px; font-weight:750; padding:4px 9px; border-radius:999px; white-space:nowrap; letter-spacing:.02em; }
-  .h { display:flex; flex-direction:column; align-items:center; min-width:46px; font-variant-numeric:tabular-nums; }
-  .h span { font-size:11px; opacity:.6; }
-  .annule .mat { text-decoration:line-through; opacity:.6; }
-  .passe { opacity:.45; }
-  .encours { box-shadow:0 0 0 2px #43a047 inset; }
-  .badge { min-width:48px; height:48px; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:17px; line-height:1; }
-  .badge small { font-size:10px; font-weight:600; opacity:.85; margin-top:3px; }
-  .bar { position:relative; height:8px; border-radius:99px; background:rgba(127,127,127,.2); margin-top:6px; }
-  .fill { position:absolute; left:0; top:0; bottom:0; border-radius:99px; }
-  .mark { position:absolute; top:-3px; width:3px; height:14px; border-radius:2px; background:var(--primary-text-color); opacity:.7; }
-  .jour { font-size:11px; font-weight:750; text-transform:uppercase; letter-spacing:.09em; color:var(--secondary-text-color); margin:16px 0 8px; }
-  .jour:first-of-type { margin-top:0; }
-  .vide { text-align:center; padding:18px; opacity:.6; }
-  .alerte { padding:8px 12px; border-radius:12px; background:rgba(229,57,53,.15); color:#e53935; font-weight:600; margin-bottom:10px; }
-  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
-  .stat { text-align:center; padding:12px 6px; border-radius:16px; background:var(--secondary-background-color,rgba(127,127,127,.07)); border:1px solid var(--divider-color,rgba(127,127,127,.10)); }
-  .stat b { display:block; font-size:22px; letter-spacing:-.04em; }
-  .stat span { font-size:10px; color:var(--secondary-text-color); }
-  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
-  .acq { display:inline-block; font-size:10px; font-weight:800; padding:2px 6px; border-radius:6px; margin:3px 3px 0 0; color:#fff; }
-  .menu { padding:12px 14px; border-radius:16px; background:var(--secondary-background-color,rgba(127,127,127,.07)); border:1px solid var(--divider-color,rgba(127,127,127,.10)); margin-bottom:8px; }
-  .menu div { margin-top:3px; }
-  input.sel { display:none; }
-  .panel { display:none; }
-  .nav { margin-left:auto; display:flex; align-items:center; gap:6px; }
-  .nav label { width:36px; height:36px; touch-action:manipulation; -webkit-tap-highlight-color:transparent; border-radius:10px; display:flex; align-items:center; justify-content:center; cursor:pointer; background:rgba(127,127,127,.16); font-size:20px; font-weight:700; user-select:none; }
-  .nav label:hover { background:rgba(127,127,127,.3); }
-  .nav label.off { opacity:.25; cursor:default; }
-  .pts { display:flex; gap:4px; }
-  .pts span { width:6px; height:6px; border-radius:50%; background:rgba(127,127,127,.4); }
-  .pts span.on { background:var(--primary-text-color); }
-  .tabs { margin-left:auto; display:flex; gap:4px; }
-  .tabs label { min-width:34px; height:30px; padding:0 8px; border-radius:9px; display:flex; align-items:center; justify-content:center; cursor:pointer; background:rgba(127,127,127,.16); font-size:12px; font-weight:700; user-select:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
-  .tabs label:hover { background:rgba(127,127,127,.3); }
-  .tabs label.on { background:#0ea5e9; color:#fff; cursor:default; }
-  .hero { position:relative; overflow:hidden; padding:26px; border-radius:26px; color:#fff; background:linear-gradient(118deg,#111827 0%,#172554 52%,#4338ca 100%); }
-  .hero:after { content:""; position:absolute; width:340px; height:340px; right:-120px; top:-200px; border-radius:50%; background:radial-gradient(circle,rgba(129,140,248,.42),transparent 68%); pointer-events:none; }
-  .hero-top { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:22px; }
-  .hero-kicker { font-size:10px; font-weight:800; letter-spacing:.16em; text-transform:uppercase; opacity:.72; }
-  .hero-name { margin-top:5px; font-size:clamp(25px,3vw,36px); font-weight:800; line-height:1.06; letter-spacing:-.045em; }
-  .hero-meta { margin-top:8px; font-size:13px; opacity:.72; }
-  .hero-score { position:relative; z-index:1; min-width:118px; text-align:center; }
-  .hero-score strong { display:block; font-size:36px; line-height:1; letter-spacing:-.06em; }
-  .hero-score span { display:block; margin-top:7px; font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; opacity:.68; }
-  .hero-metrics { position:relative; z-index:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
-  .hero-metric { min-width:0; padding:12px 13px; border:1px solid rgba(255,255,255,.13); border-radius:16px; background:rgba(255,255,255,.085); }
-  .hero-label { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; opacity:.66; }
-  .hero-value { margin-top:5px; overflow:hidden; font-size:14px; font-weight:750; text-overflow:ellipsis; white-space:nowrap; }
-  .hero-detail { overflow:hidden; margin-top:3px; font-size:11px; opacity:.66; text-overflow:ellipsis; white-space:nowrap; }
-  @media (max-width:700px) {
-    .hero { padding:20px; }
-    .hero-top { align-items:flex-start; margin-bottom:18px; }
-    .hero-score { min-width:84px; }
-    .hero-score strong { font-size:30px; }
-    .hero-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  }
-</style>`;
-
-    // ── Template : Emploi du temps ────────────────────────────
-    const edtHtml = fix(raw`[[[
-${resolveJs}
-  const lecons = e => (states[p + e] && states[p + e].attributes.lessons) || [];
-  const cle = c => String(c.start_at).slice(0, 10);
-  const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  const now = new Date();
-  const ajK = iso(now);
-  const dem = new Date(now); dem.setDate(dem.getDate() + 1);
-  const demK = iso(dem);
-  const parJour = {};
-  for (const c of lecons('period_s_timetable')) (parJour[cle(c)] = parJour[cle(c)] || []).push(c);
-  for (const e of ['today_s_timetable', 'tomorrow_s_timetable', 'next_day_s_timetable']) { const l = lecons(e); if (l.length) parJour[cle(l[0])] = l; }
-  const dates = Object.keys(parJour).filter(k => k >= ajK).sort().slice(0, 7);
-  const entete = (titre, sous, nav) => \`<div class="t"><div class="ic" style="background:#4f46e5"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>
-    <div style="line-height:1.15">\${titre}<div class="sub" style="font-weight:500">\${sous}</div></div>\${nav || ''}</div>\`;
-  if (!dates.length) return variables.css + entete('Emploi du temps', '') + \`<div class="vide">Pas de cours à venir 🎉</div>\`;
-  let def = 0;
-  if (dates[0] === ajK && dates.length > 1) {
-    const fin = Math.max(...parJour[ajK].map(c => new Date(c.end_at).getTime()));
-    if (now.getTime() > fin) def = 1;
-  }
-  const fl = (id, txt) => \`<label for="\${id}" onclick="this.getRootNode().getElementById('\${id}').checked = true" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()" onmousedown="event.stopPropagation()">\${txt}</label>\`;
-  let css = '<style>', radios = '', panels = '';
-  dates.forEach((k, i) => {
-    let cours = parJour[k].slice().sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
-    cours = cours.filter(c => {
-      if (!c.canceled) return true;
-      return !cours.some(r => !r.canceled && r.lesson === c.lesson && r.start_at === c.start_at && r.end_at === c.end_at);
     });
-    const [y, m, d] = k.split('-');
-    const date = new Date(+y, m - 1, +d);
-    const titre = k === ajK ? "Aujourd'hui" : k === demK ? 'Demain' : date.toLocaleDateString('fr-FR', { weekday: 'long' }).replace(/^./, s => s.toUpperCase());
-    const sous = date.toLocaleDateString('fr-FR', [ajK, demK].includes(k) ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long' });
-    radios += \`<input type="radio" class="sel" name="edt" id="edt\${i}" \${i === def ? 'checked' : ''}>\`;
-    css += \`#edt\${i}:checked ~ .p\${i} { display:block; } \`;
-    const nav = \`<div class="nav">\${i > 0 ? fl('edt' + (i - 1), '‹') : '<label class="off">‹</label>'}
-      <div class="pts">\${dates.map((_, j) => \`<span class="\${j === i ? 'on' : ''}"></span>\`).join('')}</div>
-      \${i < dates.length - 1 ? fl('edt' + (i + 1), '›') : '<label class="off">›</label>'}</div>\`;
-    let corps = '';
-    const annules = cours.filter(c => c.canceled).length;
-    if (annules) corps += \`<div class="alerte">⚠️ \${annules} cours annulé\${annules > 1 ? 's' : ''}</div>\`;
-    for (const c of cours) {
-      const deb = new Date(c.start_at), fin = new Date(c.end_at);
-      const encours = now >= deb && now < fin;
-      const passe = now >= fin;
-      const coul = c.canceled ? '#e53935' : '#fb8c00';
-      const statut = c.status ? \`<span class="pill" style="background:\${coul}26;color:\${coul}">\${c.status}</span>\` : '';
-      const live = encours ? \`<span class="pill" style="background:#43a04726;color:#43a047">en cours</span>\` : '';
-      corps += \`<div class="row \${c.canceled ? 'annule' : ''} \${passe ? 'passe' : ''} \${encours ? 'encours' : ''}" style="border-left:5px solid \${c.background_color || '#888'}">
-        <div class="h"><b>\${c.start_time}</b><span>\${c.end_time}</span></div>
-        <div class="grow"><div class="mat">\${c.lesson}\${c.test ? ' 📝' : ''}</div>
-        <div class="sub">\${c.teacher_name || ''}\${c.classroom ? ' · ' + c.classroom : ''}</div></div>\${live}\${statut}</div>\`;
-    }
-    panels += \`<div class="panel p\${i}">\${entete(titre, sous, nav)}\${corps}</div>\`;
-  });
-  return variables.css + css + '</style>' + radios + panels;
-]]]`);
 
-    // ── Template : Cantine ────────────────────────────────────
-    const cantineHtml = fix(raw`[[[
-${resolveJs}
-  const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  const now = new Date(), ajK = iso(now);
-  const dem = new Date(now); dem.setDate(dem.getDate() + 1);
-  const demK = iso(dem);
-  const menus = (((states[p + 'menus'] || {}).attributes || {}).menus || [])
-    .filter(m => (m.is_lunch || m.is_dinner) && m.date >= ajK)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.is_dinner - b.is_dinner);
-  const formatItems = items => (Array.isArray(items) ? items : [items])
-    .map(item => {
-      if (typeof item === 'string' || typeof item === 'number') return String(item);
-      if (!item || typeof item !== 'object') return '';
-      const name = typeof item.name === 'string' ? item.name : '';
-      const labels = Array.isArray(item.labels)
-        ? item.labels.map(label => typeof label === 'string' ? label : label && label.name).filter(Boolean).join(' · ')
-        : '';
-      return name && labels ? \`\${name} (\${labels})\` : name || labels;
-    })
-    .filter(Boolean)
-    .join(', ');
-  const entete = (titre, sous, nav) => \`<div class="t"><div class="ic" style="background:#ea580c"><ha-icon icon="mdi:silverware-fork-knife"></ha-icon></div>
-    <div style="line-height:1.15">\${titre}<div class="sub" style="font-weight:500">\${sous}</div></div>\${nav || ''}</div>\`;
-  if (!menus.length) return variables.css + entete('Cantine', '') + \`<div class="vide">Pas de menu publié</div>\`;
-  const plats = [['first_meal', '🥗', 'Entrée'], ['main_meal', '🍗', 'Plat'], ['side_meal', '🥔', 'Accompagnement'], ['cheese', '🧀', 'Fromage'], ['dessert', '🍰', 'Dessert'], ['other_meal', '➕', 'Autre']];
-  const fl = (id, txt) => \`<label for="\${id}" onclick="this.getRootNode().getElementById('\${id}').checked = true" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()" onmousedown="event.stopPropagation()">\${txt}</label>\`;
-  let css = '<style>', radios = '', panels = '';
-  menus.forEach((m, i) => {
-    const [y, mo, d] = m.date.split('-');
-    const date = new Date(+y, mo - 1, +d);
-    const repas = m.is_dinner ? 'Dîner' : 'Cantine';
-    const titre = repas + ' ' + (m.date === ajK ? "aujourd'hui" : m.date === demK ? 'demain' : date.toLocaleDateString('fr-FR', { weekday: 'long' }));
-    const sous = date.toLocaleDateString('fr-FR', [ajK, demK].includes(m.date) ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long' });
-    radios += \`<input type="radio" class="sel" name="menu" id="menu\${i}" \${i === 0 ? 'checked' : ''}>\`;
-    css += \`#menu\${i}:checked ~ .mp\${i} { display:block; } \`;
-    const nav = \`<div class="nav">\${i > 0 ? fl('menu' + (i - 1), '‹') : '<label class="off">‹</label>'}
-      <div class="pts">\${menus.map((_, j) => \`<span class="\${j === i ? 'on' : ''}"></span>\`).join('')}</div>
-      \${i < menus.length - 1 ? fl('menu' + (i + 1), '›') : '<label class="off">›</label>'}</div>\`;
-    let corps = '';
-    for (const [key, emoji, label] of plats) {
-      const items = m[key];
-      if (!items || !items.length) continue;
-      const txt = formatItems(items);
-      if (!txt.trim()) continue;
-      corps += \`<div class="menu"><b>\${emoji} \${label}</b><div class="sub">\${txt}</div></div>\`;
-    }
-    panels += \`<div class="panel mp\${i}">\${entete(titre, sous, nav)}\${corps || '<div class="vide">Menu non détaillé</div>'}</div>\`;
-  });
-  return variables.css + css + '</style>' + radios + panels;
-]]]`);
+    const evaluations = arr(attributes("evaluations").evaluations)
+      .map((e) => ({
+        date: dayKey(e.date),
+        subject: e.subject || "",
+        name: e.name || "",
+        acquisitions: arr(e.acquisitions).map((a) => ({
+          level: String(a.abbreviation || a.level || "?"),
+          name: a.name || a.level || "",
+        })),
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date));
 
-    // ── Template : Évaluations ────────────────────────────────
-    const evalHtml = fix(raw`[[[
-${resolveJs}
-  const s = states[p + 'evaluations'];
-  const evals = ((s && s.attributes.evaluations) || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8);
-  const color = { 'A+': '#16a34a', 'A': '#22c55e', 'B': '#eab308', 'C': '#f97316', 'D': '#ef4444' };
-  let out = variables.css + \`<div class="t"><div class="ic" style="background:#7c3aed"><ha-icon icon="mdi:checkbox-marked-circle-outline"></ha-icon></div>Évaluations</div>\`;
-  if (!evals.length) return out + \`<div class="vide">Aucune évaluation</div>\`;
-  for (const e of evals) {
-    const acqs = (e.acquisitions || []).map(a => \`<span class="acq" style="background:\${color[a.level] || '#888'}">\${a.level || '?'}</span>\`).join('');
-    out += \`<div class="row" style="align-items:flex-start"><div class="grow"><div class="mat">\${e.subject || e.name || ''}</div>
-      <div class="sub">\${e.date ? String(e.date).slice(0, 10).split('-').reverse().join('/') : ''}\${e.name && e.subject ? ' · ' + e.name : ''}</div>
-      <div style="margin-top:4px">\${acqs}</div></div></div>\`;
-  }
-  return out;
-]]]`);
+    const alarmRaw = state("next_alarm");
+    const alarm = alarmRaw ? new Date(alarmRaw) : null;
+    const updated = attributes("today_s_timetable").updated_at;
+    const tests = upcoming.filter((l) => l.test);
 
-    // ── Template : Notes ──────────────────────────────────────
-    const notesHtml = fix(raw`[[[
-${resolveJs}
-  const P = p;
-  const per = Object.keys(states).filter(k => k.startsWith(P + 'grades_')).sort()
-    .map(k => ({ e: k, nom: k.slice(P.length + 7) }));
-  per.push({ e: P + 'grades', nom: (states[P + 'current_period'] || {}).state || '' });
-  const court = n => { const m = String(n).match(/^([ts])[a-zé]*[ _](\d+)/i); return m ? m[1].toUpperCase() + m[2] : 'Actuel'; };
-  const fl = (id, txt) => \`<label for="\${id}" onclick="this.getRootNode().getElementById('\${id}').checked = true" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()" onmousedown="event.stopPropagation()">\${txt}</label>\`;
-  const onglets = i => per.length < 2 ? '' : \`<div class="tabs">\${per.map((pp, j) => j === i ? \`<label class="on">\${court(pp.nom)}</label>\` : fl('pnote' + j, court(pp.nom))).join('')}</div>\`;
-  const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
-  const mat = t => { const x = String(t).split(' > '); return x.length === 2 && x[0] === x[1] ? x[0] : String(t); };
-  let css = '<style>', radios = '', panels = '';
-  per.forEach((pp, i) => {
-    const notes = (((states[pp.e] || {}).attributes || {}).grades || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    radios += \`<input type="radio" class="sel" name="notes" id="pnote\${i}" \${i === per.length - 1 ? 'checked' : ''}>\`;
-    css += \`#pnote\${i}:checked ~ .n\${i} { display:block; } \`;
-    let corps = '';
-    if (!notes.length) corps = \`<div class="vide">Aucune note</div>\`;
-    else {
-      notes.forEach((g, idx) => {
-        if (idx === 8) corps += \`<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:600;opacity:.7">Voir les \${notes.length - 8} autres notes</summary>\`;
-        const val = num(g.grade), sur = num(g.out_of) || 20;
-        const pct = val !== null ? val * 20 / sur : null;
-        const coul = pct === null ? '#888' : pct >= 10 ? '#16a34a' : pct >= 8 ? '#eab308' : '#dc2626';
-        const noteTxt = g.grade_out_of || (val !== null ? (String(g.grade) + '/' + (g.out_of || 20)) : '–');
-        corps += \`<div class="row"><div class="badge" style="background:\${coul}">\${noteTxt}<small>/20</small></div>
-          <div class="grow"><div class="mat">\${mat(g.subject || '')}</div>
-          <div class="sub">\${g.date ? String(g.date).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : ''}\${g.coefficient ? ' · coef ' + g.coefficient : ''}\${g.class_average ? ' · cl. ' + g.class_average : ''}</div>
-          \${g.comment ? \`<div class="sub" style="margin-top:2px">\${g.comment}</div>\` : ''}</div></div>\`;
-        if (idx === notes.length - 1 && notes.length > 8) corps += \`</details>\`;
-      });
-    }
-    panels += \`<div class="panel n\${i}"><div class="t"><div class="ic" style="background:#e11d48"><ha-icon icon="mdi:school"></ha-icon></div>Dernières notes\${onglets(i)}</div>\${corps}</div>\`;
-  });
-  return variables.css + css + '</style>' + radios + panels;
-]]]`);
-
-    // ── Template : Moyennes ───────────────────────────────────
-    const moyHtml = fix(raw`[[[
-${resolveJs}
-  const P = p;
-  const per = Object.keys(states).filter(k => k.startsWith(P + 'averages_')).sort()
-    .map(k => ({ e: k, nom: k.slice(P.length + 9) }));
-  per.push({ e: P + 'averages', nom: (states[P + 'current_period'] || {}).state || '' });
-  const court = n => { const m = String(n).match(/^([ts])[a-zé]*[ _](\d+)/i); return m ? m[1].toUpperCase() + m[2] : 'Actuel'; };
-  const fl = (id, txt) => \`<label for="\${id}" onclick="this.getRootNode().getElementById('\${id}').checked = true" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()" onmousedown="event.stopPropagation()">\${txt}</label>\`;
-  const onglets = i => per.length < 2 ? '' : \`<div class="tabs">\${per.map((pp, j) => j === i ? \`<label class="on">\${court(pp.nom)}</label>\` : fl('pmoy' + j, court(pp.nom))).join('')}</div>\`;
-  const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
-  const mat = t => { const x = String(t).split(' > '); return x.length === 2 && x[0] === x[1] ? x[0] : String(t); };
-  let css = '<style>', radios = '', panels = '';
-  per.forEach((pp, i) => {
-    const avgs = (((states[pp.e] || {}).attributes || {}).averages || []);
-    radios += \`<input type="radio" class="sel" name="moy" id="pmoy\${i}" \${i === per.length - 1 ? 'checked' : ''}>\`;
-    css += \`#pmoy\${i}:checked ~ .m\${i} { display:block; } \`;
-    let corps = '';
-    if (!avgs.length) corps = \`<div class="vide">Pas de moyenne</div>\`;
-    else for (const a of avgs) {
-      const val = num(a.average), sur = num(a.out_of) || 20, cl = num(a.class_average ?? a.class);
-      if (val === null) continue;
-      const pct = Math.min(100, val * 100 / sur);
-      const clpct = cl !== null ? Math.min(100, cl * 100 / sur) : null;
-      const coul = cl !== null ? (val >= cl ? '#16a34a' : '#f97316') : '#0ea5e9';
-      corps += \`<div style="margin-bottom:10px"><div class="mat">\${mat(a.subject || '')}</div>
-        <div class="sub">\${String(a.average).replace('.', ',')}\${sur !== 20 ? '/' + sur : ''}\${cl !== null ? ' · classe ' + String(cl).replace('.', ',') : ''}</div>
-        <div class="bar"><div class="fill" style="width:\${pct}%;background:\${coul}"></div>
-        \${clpct !== null ? \`<div class="mark" style="left:\${clpct}%"></div>\` : ''}</div></div>\`;
-    }
-    panels += \`<div class="panel m\${i}"><div class="t"><div class="ic" style="background:#0891b2"><ha-icon icon="mdi:chart-bar"></ha-icon></div>Moyennes\${onglets(i)}</div>\${corps}</div>\`;
-  });
-  return variables.css + css + '</style>' + radios + panels;
-]]]`);
-
-    // ── Template : Devoirs ────────────────────────────────────
-    const devoirsHtml = fix(raw`[[[
-${resolveJs}
-  const list = ((states[p + 'homework'] || {}).attributes || {}).homework
-    || ((states[p + 'period_s_homework'] || {}).attributes || {}).homework
-    || [];
-  const iso = d => { try { return String(d).slice(0, 10); } catch(e) { return ''; } };
-  const now = new Date();
-  const ajK = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  const items = list.slice().sort((a, b) => iso(a.date || a.for_date || a.done_date).localeCompare(iso(b.date || b.for_date || b.done_date)));
-  const todo = items.filter(h => !h.done && !h.finished);
-  const done = items.filter(h => h.done || h.finished);
-  let out = variables.css + \`<div class="t"><div class="ic" style="background:#db2777"><ha-icon icon="mdi:notebook-edit-outline"></ha-icon></div>Devoirs<span class="droite">\${todo.length} à faire</span></div>\`;
-  if (!items.length) return out + \`<div class="vide">Aucun devoir</div>\`;
-  const render = (h) => {
-    const date = iso(h.date || h.for_date || '');
-    const [y, m, d] = date.split('-');
-    const late = date && date < ajK && !h.done && !h.finished;
-    const matiere = h.subject || h.lesson || h.title || 'Devoir';
-    const desc = String(h.description || h.content || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    const court = desc.length > 120 ? desc.slice(0, 120) + '…' : desc;
-    const coul = (h.done || h.finished) ? '#16a34a' : (late ? '#dc2626' : '#db2777');
-    return \`<div class="row" style="align-items:flex-start"><div class="grow">
-      <div class="mat">\${matiere}\${h.to_do_for || h.for ? '' : ''}</div>
-      <div class="sub">\${d && m ? d + '/' + m : ''}\${late ? ' · en retard' : ''}\${h.done || h.finished ? ' · fait' : ''}</div>
-      \${court ? \`<div class="sub" style="margin-top:3px">\${court}</div>\` : ''}
-    </div><span class="pill" style="background:\${coul}26;color:\${coul}">\${h.done || h.finished ? 'fait' : (late ? 'retard' : 'à faire')}</span></div>\`;
-  };
-  for (const h of todo.slice(0, 8)) out += render(h);
-  if (todo.length > 8) out += \`<div class="sub" style="text-align:center;margin-top:6px">+ \${todo.length - 8} autre(s)</div>\`;
-  if (!todo.length && done.length) {
-    out += \`<div class="vide">Tout est fait 🎉</div>\`;
-    for (const h of done.slice(0, 3)) out += render(h);
-  }
-  return out;
-]]]`);
-
-    // ── Template : Informations ───────────────────────────────
-    const infosHtml = fix(raw`[[[
-${resolveJs}
-  const s = states[p + 'information_and_surveys'];
-  const infos = ((s && s.attributes.information_and_surveys) || []).slice()
-    .sort((a, b) => String(b.creation_date || b.start_date).localeCompare(String(a.creation_date || a.start_date)));
-  const nonLues = infos.filter(i => !i.read).length;
-  let out = variables.css + \`<div class="t"><div class="ic" style="background:#2563eb"><ha-icon icon="mdi:email-newsletter"></ha-icon></div>Informations<span class="droite">\${nonLues} non lue\${nonLues > 1 ? 's' : ''}</span></div>\`;
-  if (!infos.length) return out + \`<div class="vide">Aucune information</div>\`;
-  for (const i of infos.slice(0, 5)) {
-    const [y, m, d] = String(i.creation_date || i.start_date || '').slice(0, 10).split('-');
-    const txt = String(i.content || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    const court = txt.length > 140 ? txt.slice(0, 140) + '…' : txt;
-    out += \`<div class="row" style="align-items:flex-start">
-      <span class="dot" style="margin-top:5px;background:\${i.read ? 'rgba(127,127,127,.4)' : '#2563eb'}"></span>
-      <div class="grow"><div class="mat" style="\${i.read ? 'font-weight:500' : ''}">\${i.title || 'Sans titre'}\${i.survey ? ' 🗳️' : ''}</div>
-      <div class="sub">\${i.author || ''}\${d ? ' · ' + d + '/' + m : ''}</div>
-      \${court ? \`<div class="sub" style="margin-top:3px">\${court}</div>\` : ''}</div></div>\`;
-  }
-  return out;
-]]]`);
-
-    // ── Template : Agenda unifié ──────────────────────────────
-    const agendaHtml = fix(raw`[[[
-${resolveJs}
-  const dateKey = value => String(value || '').slice(0, 10);
-  const today = new Date();
-  const todayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-  const dayOffset = key => {
-    const [year, month, day] = key.split('-').map(Number);
-    const [todayYear, todayMonth, todayDay] = todayKey.split('-').map(Number);
-    return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(todayYear, todayMonth - 1, todayDay)) / 86400000);
-  };
-  const labelDate = key => {
-    const offset = dayOffset(key);
-    if (offset === 0) return "Aujourd'hui";
-    if (offset === 1) return 'Demain';
-    const [y, m, d] = key.split('-');
-    return new Date(Number(y), Number(m) - 1, Number(d)).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  };
-  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const events = [];
-  const seen = new Set();
-  const nowTime = today.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  for (const suffix of ['today_s_timetable', 'tomorrow_s_timetable', 'next_day_s_timetable', 'period_s_timetable']) {
-    const lessons = (((states[p + suffix] || {}).attributes || {}).lessons || []);
-    for (const lesson of lessons) {
-      const key = dateKey(lesson.start_at);
-      if (!key || dayOffset(key) < 0 || dayOffset(key) > 7) continue;
-      if (key === todayKey && (lesson.start_time || '') < nowTime) continue;
-      const id = 'lesson|' + key + '|' + (lesson.start_time || '') + '|' + (lesson.lesson || '');
-      if (seen.has(id)) continue;
-      seen.add(id);
-      events.push({
-        date: key,
-        time: lesson.start_time || '',
-        kind: 'Cours',
-        title: lesson.lesson || 'Cours',
-        detail: [lesson.teacher_name, lesson.classroom ? 'Salle ' + lesson.classroom : ''].filter(Boolean).join(' · '),
-        canceled: !!lesson.canceled,
-      });
-    }
-  }
-  const homework = [
-    ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
-    ...((((states[p + 'period_s_homework'] || {}).attributes || {}).homework) || []),
-  ];
-  for (const item of homework) {
-    if (item.done || item.finished) continue;
-    const date = dateKey(item.date);
-    if (!date || dayOffset(date) > 7) continue;
-    const title = item.subject || 'Devoir';
-    const detail = item.short_description || item.description || '';
-    const id = 'homework|' + date + '|' + title + '|' + detail;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    events.push({ date, time: '', kind: 'Devoir', title, detail, overdue: dayOffset(date) < 0 });
-  }
-  const evaluations = (((states[p + 'evaluations'] || {}).attributes || {}).evaluations || []);
-  for (const item of evaluations) {
-    const date = dateKey(item.date);
-    if (!date || dayOffset(date) < 0 || dayOffset(date) > 7) continue;
-    const title = item.subject || item.name || 'Évaluation';
-    const detail = item.name && item.subject ? item.name : item.description || '';
-    events.push({ date, time: '', kind: 'Évaluation', title, detail });
-  }
-  events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.kind.localeCompare(b.kind));
-  let out = variables.css + '<div class="t"><div class="ic" style="background:#4f46e5"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>Agenda de la semaine<span class="droite">cours · devoirs · évaluations</span></div>';
-  if (!events.length) return out + '<div class="vide">Aucun cours, devoir ou contrôle à venir</div>';
-  let currentDate = '';
-  for (const event of events.slice(0, 16)) {
-    if (event.date !== currentDate) {
-      currentDate = event.date;
-      out += '<div class="jour">' + esc(labelDate(event.date)) + '</div>';
-    }
-    const color = event.canceled ? '#dc2626' : event.overdue ? '#ea580c' : event.kind === 'Devoir' ? '#db2777' : event.kind === 'Évaluation' ? '#7c3aed' : '#0ea5e9';
-    const icon = event.kind === 'Cours' ? 'mdi:book-open-variant' : event.kind === 'Devoir' ? 'mdi:notebook-edit-outline' : 'mdi:clipboard-check-outline';
-    out += '<div class="row' + (event.canceled ? ' annule' : '') + '"><div class="h"><ha-icon icon="' + icon + '" style="color:' + color + ';--mdc-icon-size:20px"></ha-icon><span>' + esc(event.time || event.kind) + '</span></div><div class="grow"><div class="mat">' + esc(event.title) + '</div><div class="sub">' + esc(event.detail) + (event.canceled ? ' · cours annulé' : event.overdue ? ' · en retard' : '') + '</div></div><span class="pill" style="background:' + color + '26;color:' + color + '">' + esc(event.kind) + '</span></div>';
-  }
-  if (events.length > 16) out += '<div class="sub" style="text-align:center">+' + (events.length - 16) + ' autre(s) événement(s)</div>';
-  return out;
-]]]`);
-
-    // ── Template : Synthèse du jour ──────────────────────────
-    const summaryHtml = fix(raw`[[[
-${resolveJs}
-  const today = new Date();
-  const todayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-  const lessons = (((states[p + 'today_s_timetable'] || {}).attributes || {}).lessons || []);
-  const homeworkSeen = new Set();
-  const homework = [
-    ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
-    ...((((states[p + 'period_s_homework'] || {}).attributes || {}).homework) || []),
-  ].filter(h => {
-    const key = [h.date, h.subject, h.short_description || h.description].join('|');
-    if (homeworkSeen.has(key)) return false;
-    homeworkSeen.add(key);
-    return true;
-  });
-  const dueToday = homework.filter(h => !h.done && !h.finished && String(h.date || '').slice(0, 10) === todayKey).length;
-  const overdue = homework.filter(h => {
-    const date = String(h.date || '').slice(0, 10);
-    return !h.done && !h.finished && date && date < todayKey;
-  }).length;
-  const evals = ((((states[p + 'evaluations'] || {}).attributes || {}).evaluations) || []).filter(e => String(e.date || '').slice(0, 10) === todayKey);
-  const canceled = lessons.filter(l => l.canceled).length;
-  const upcoming = lessons.filter(l => !l.canceled && (l.start_time || '') >= today.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
-  const next = upcoming.length;
-  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const alerts = [];
-  if (overdue) alerts.push('<div class="alerte">⚠️ ' + overdue + ' devoir' + (overdue > 1 ? 's' : '') + ' en retard</div>');
-  if (canceled) alerts.push('<div class="alerte" style="background:rgba(234,179,8,.15);color:#a16207">Cours annulé aujourd’hui : ' + canceled + '</div>');
-  let out = variables.css + '<div class="t"><div class="ic" style="background:#ea580c"><ha-icon icon="mdi:weather-sunny"></ha-icon></div>À retenir aujourd’hui</div>';
-  out += alerts.join('');
-  out += '<div class="stats"><div class="stat"><b>' + next + '</b><span>cours restants</span></div><div class="stat"><b>' + dueToday + '</b><span>devoir' + (dueToday === 1 ? '' : 's') + ' à rendre</span></div><div class="stat"><b>' + evals.length + '</b><span>évaluation' + (evals.length === 1 ? '' : 's') + '</span></div></div>';
-  if (upcoming.length) out += '<div class="row"><ha-icon icon="mdi:book-open-variant" style="color:#0ea5e9"></ha-icon><div class="grow"><div class="mat">Prochain cours : ' + esc(upcoming[0].lesson) + '</div><div class="sub">À ' + esc(upcoming[0].start_time) + (upcoming[0].classroom ? ' · salle ' + esc(upcoming[0].classroom) : '') + '</div></div></div>';
-  else out += '<div class="sub" style="text-align:center">Aucun autre cours prévu aujourd’hui</div>';
-  if (!alerts.length) out += '<div class="sub" style="text-align:center">Pas d’urgence signalée pour aujourd’hui 👍</div>';
-  return out;
-]]]`);
-
-    // ── Template : Évolution des moyennes ────────────────────
-    const evolutionHtml = fix(raw`[[[
-${resolveJs}
-  const num = value => { const n = parseFloat(String(value == null ? '' : value).replace(',', '.')); return Number.isFinite(n) ? n : null; };
-  const keys = Object.keys(states).filter(k => k.startsWith(p + 'averages_')).sort();
-  const periods = (((states[p + 'previous_periods'] || {}).attributes || {}).periods || [])
-    .filter(period => period.id && states[p + 'averages_' + period.id])
-    .sort((a, b) => new Date(a.end || a.start || 0) - new Date(b.end || b.start || 0));
-  const previousKey = periods.length ? p + 'averages_' + periods[periods.length - 1].id : keys[keys.length - 1];
-  const previous = previousKey ? (((states[previousKey] || {}).attributes || {}).averages || []) : [];
-  const current = (((states[p + 'averages'] || {}).attributes || {}).averages || []);
-  const normalized = value => String(value || '').trim().toLocaleLowerCase('fr-FR');
-  const previousBySubject = new Map(previous.map(a => [normalized(a.subject), a]));
-  const display = current.map(a => {
-    const old = previousBySubject.get(normalized(a.subject));
-    const value = num(a.average), oldValue = old ? num(old.average) : null;
-    return { subject: a.subject || 'Matière', value, oldValue, delta: value !== null && oldValue !== null ? value - oldValue : null, classAverage: num(a.class_average ?? a.class) };
-  }).filter(a => a.value !== null).sort((a, b) => a.subject.localeCompare(b.subject, 'fr'));
-  const previousName = periods.length ? periods[periods.length - 1].name : previousKey ? previousKey.slice(p.length + 9).replace(/_/g, ' ') : 'période actuelle';
-  let out = variables.css + '<div class="t"><div class="ic" style="background:#0891b2"><ha-icon icon="mdi:chart-timeline-variant"></ha-icon></div>Progression par matière<span class="droite">' + previousName + '</span></div>';
-  if (!display.length) return out + '<div class="vide">Aucune moyenne disponible</div>';
-  for (const item of display) {
-    const delta = item.delta;
-    const trend = delta === null ? '—' : (delta > 0.005 ? '↗ +' : delta < -0.005 ? '↘ ' : '→ ') + Math.abs(delta).toFixed(2).replace('.', ',');
-    const color = delta === null ? '#64748b' : delta >= 0 ? '#16a34a' : '#dc2626';
-    const classLabel = item.classAverage === null ? '' : ' · classe ' + item.classAverage.toFixed(2).replace('.', ',');
-    out += '<div class="row"><div class="grow"><div class="mat">' + String(item.subject).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) + '</div><div class="sub">' + item.value.toFixed(2).replace('.', ',') + '/20' + classLabel + '</div></div><span class="pill" style="background:' + color + '26;color:' + color + '">' + trend + '</span></div>';
-  }
-  if (!keys.length) out += '<div class="sub" style="text-align:center">La comparaison apparaîtra quand une période précédente sera disponible.</div>';
-  return out;
-]]]`);
-
-    // ── Template : État des données ──────────────────────────
-    const statusHtml = fix(raw`[[[
-${resolveJs}
-  const timetable = states[p + 'today_s_timetable'];
-  const updatedAt = timetable && timetable.attributes ? timetable.attributes.updated_at : null;
-  const server = states[p + 'server_status'];
-  const serverState = server ? server.state : 'unknown';
-  const statusLabels = { operational: 'Serveur Pronote accessible', maintenance: 'Maintenance Pronote', error: 'Erreur du serveur Pronote', unreachable: 'Serveur Pronote injoignable' };
-  const statusColors = { operational: '#16a34a', maintenance: '#d97706', error: '#dc2626', unreachable: '#dc2626' };
-  const formatTime = value => {
-    if (!value) return 'Indisponible';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return 'Indisponible';
-    return date.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  };
-  let freshness = 'Indisponible';
-  if (updatedAt) {
-    const date = new Date(updatedAt);
-    if (!Number.isNaN(date.getTime())) {
-      const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
-      freshness = minutes < 1 ? 'à l’instant' : minutes < 60 ? 'il y a ' + minutes + ' min' : 'il y a ' + Math.floor(minutes / 60) + ' h';
-    }
-  }
-  const serverColor = statusColors[serverState] || '#64748b';
-  const lastChecked = server && server.attributes ? server.attributes.last_checked : null;
-  return variables.css + '<div class="t"><div class="ic" style="background:#475569"><ha-icon icon="mdi:cloud-sync-outline"></ha-icon></div>Connexion et actualisation</div><div class="row"><span class="dot" style="background:' + serverColor + '"></span><div class="grow"><div class="mat">' + (statusLabels[serverState] || 'État du serveur inconnu') + '</div><div class="sub">Vérifié : ' + formatTime(lastChecked) + '</div></div></div><div class="row"><ha-icon icon="mdi:database-clock-outline" style="color:#0ea5e9"></ha-icon><div class="grow"><div class="mat">Dernière synchronisation des données</div><div class="sub">' + freshness + (updatedAt ? ' · ' + formatTime(updatedAt) : '') + '</div></div></div>';
-]]]`);
-
-    // ── Template : Vie scolaire ───────────────────────────────
-    const vieHtml = fix(raw`[[[
-${resolveJs}
-  const records = (suffix, attribute, type) => Object.keys(states)
-    .filter(key => key === p + suffix || key.startsWith(p + suffix + '_'))
-    .flatMap(key => {
-      const period = key === p + suffix ? 'Période actuelle' : key.slice((p + suffix + '_').length).replace(/_/g, ' ').replace(/(^| )\S/g, value => value.toUpperCase());
-      return ((((states[key] || {}).attributes || {})[attribute]) || []).map(item => ({ ...item, type, period }));
-    });
-  const abs = records('absences', 'absences', 'Absence');
-  const ret = records('delays', 'delays', 'Retard');
-  const pun = records('punishments', 'punishments', 'Sanction');
-  const nonJ = abs.filter(a => !a.justified).length + ret.filter(r => !r.justified).length;
-  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const dm = v => { const [y, m, d] = String(v).slice(0, 10).split('-'); return \`\${d}/\${m}\`; };
-  let out = variables.css + \`<div class="t"><div class="ic" style="background:#0d9488"><ha-icon icon="mdi:clipboard-account"></ha-icon></div>Vie scolaire</div>
-    <div class="stats">
-      <div class="stat"><b>\${abs.length}</b><span>absence\${abs.length > 1 ? 's' : ''}</span></div>
-      <div class="stat"><b>\${ret.length}</b><span>retard\${ret.length > 1 ? 's' : ''}</span></div>
-      <div class="stat"><b style="color:\${nonJ ? '#dc2626' : '#16a34a'}">\${nonJ}</b><span>non justifié\${nonJ > 1 ? 's' : ''}</span></div>
-    </div>\`;
-  if (pun.length) {
-    out += \`<div class="alerte" style="background:rgba(234,179,8,.15);color:#a16207">⚖️ \${pun.length} sanction\${pun.length > 1 ? 's' : ''} enregistrée\${pun.length > 1 ? 's' : ''}</div>\`;
-  }
-  const items = [
-    ...abs.map(a => ({ date: String(a.from || ''), type: a.type, detail: [a.hours && a.hours + ' h', a.days && a.days + ' jour(s)', a.to && a.to !== a.from && 'jusqu’au ' + dm(a.to)].filter(Boolean).join(' · '), motif: a.reason, ok: a.justified, period: a.period, icone: 'mdi:account-off' })),
-    ...ret.map(r => ({ date: String(r.date || ''), type: r.type, detail: r.minutes != null ? r.minutes + ' min' : '', motif: r.justification || r.reasons || r.reason, ok: r.justified, period: r.period, icone: 'mdi:clock-alert' })),
-    ...pun.map(x => ({ date: String(x.date || x.start_date || ''), type: x.type, detail: [x.nature, x.duration, x.homework].filter(Boolean).join(' · '), motif: x.reasons || x.reason || x.circumstances, ok: true, period: x.period, icone: 'mdi:gavel' })),
-  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
-  if (!items.length) return out + \`<div class="vide">Rien à signaler 👍</div>\`;
-  for (const i of items) {
-    const coul = i.type === 'Sanction' ? '#a16207' : (i.ok ? '#16a34a' : '#dc2626');
-    const pill = i.type === 'Sanction' ? 'sanction' : (i.ok ? 'justifié' : 'non justifié');
-    out += \`<div class="row"><ha-icon icon="\${i.icone}" style="--mdc-icon-size:20px;color:\${coul}"></ha-icon>
-      <div class="grow"><div class="mat">\${esc(i.type)} · \${dm(i.date)}</div><div class="sub">\${esc(i.detail)}\${i.motif ? ' · ' + esc(i.motif) : ''}\${i.period !== 'Période actuelle' ? ' · ' + esc(i.period) : ''}</div></div>
-      <span class="pill" style="background:\${coul}26;color:\${coul}">\${pill}</span></div>\`;
-  }
-  if (abs.length + ret.length + pun.length > 20) out += \`<div class="sub" style="text-align:center">20 événements affichés sur \${abs.length + ret.length + pun.length}</div>\`;
-  return out;
-]]]`);
-
-    // ── Template : Hero (bandeau) ─────────────────────────────
-    const heroHtml = fix(raw`[[[
-${resolveJs}
-  const st = e => states[p + e] ? states[p + e].state : null;
-  const at = (e, a) => states[p + e] ? states[p + e].attributes[a] : null;
-  const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
-  const ok = v => v !== null && v !== undefined && !['unknown', 'unavailable', ''].includes(String(v));
-      const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let t = 0, n = 0;
-  for (const m of (at('averages', 'averages') || [])) {
-    const v = num(m.average), sur = num(m.out_of) || 20;
-    if (v !== null) { t += v * 20 / sur; n++; }
-  }
-  const officielle = num(st('overall_average'));
-  const passee = Object.keys(states).filter(k => k.startsWith(p + 'overall_average_') && num(states[k].state) !== null).sort().pop();
-  const court = k => { const m = k.slice(p.length + 16).match(/^([ts])[a-z]*_(\d+)/); return m ? m[1].toUpperCase() + m[2] : ''; };
-  const fmt = v => v.toFixed(2).replace('.', ',');
-  const moy = officielle !== null ? fmt(officielle) : n ? fmt(t / n) : passee ? fmt(num(states[passee].state)) : '–';
-  const moyLab = officielle === null && !n && passee ? 'Moyenne générale ' + court(passee) : 'Moyenne générale';
-  const now = Date.now();
-  const dateKey = date => {
-    const value = new Date(date);
-    if (!Number.isFinite(value.getTime())) return '';
-    return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
-  };
-  const localTodayKey = dateKey(new Date());
-  const tomorrowDate = new Date();
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowKey = dateKey(tomorrowDate);
-  const candidates = [
-    ...(at('today_s_timetable', 'lessons') || []),
-    ...(at('tomorrow_s_timetable', 'lessons') || []),
-    ...(at('next_day_s_timetable', 'lessons') || []),
-  ].map(lesson => {
-    const key = dateKey(lesson.start_at);
-    const label = key === localTodayKey ? "Aujourd'hui" : key === tomorrowKey ? 'Demain' : new Date(lesson.start_at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-    return { ...lesson, dayLabel: label };
-  }).filter(lesson => {
-    const end = new Date(lesson.end_at || lesson.start_at).getTime();
-    return !lesson.canceled && Number.isFinite(end) && end >= now;
-  }).sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
-  const nextLesson = candidates[0];
-  const alarmRaw = st('next_alarm');
-  let reveil = 'Non configuré';
-  if (ok(alarmRaw)) {
-    try {
-      const ad = new Date(alarmRaw);
-      if (!isNaN(ad.getTime())) {
-        reveil = ad.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      }
-    } catch (e) {}
-  }
-  const classe = st('class') || at('class', 'class_name') || '';
-  const periode = st('current_period') || '';
-  const discState = states[p + 'discussions'];
-  const unreadMsg = discState
-    ? (num(st('discussions')) ?? num(discState.attributes && (discState.attributes.unread_messages || discState.attributes.unread)) ?? 0)
-    : 0;
-  const hwSeen = new Set();
-  const hw = [
-    ...((((states[p + 'homework'] || {}).attributes || {}).homework) || []),
-    ...((((states[p + 'period_s_homework'] || {}).attributes || {}).homework) || []),
-  ].filter(item => {
-    const key = [item.date, item.subject, item.short_description || item.description].join('|');
-    if (hwSeen.has(key)) return false;
-    hwSeen.add(key);
-    return true;
-  });
-  const hwTodo = hw.filter(h => !h.done && !h.finished).length;
-  const infos = ((states[p + 'information_and_surveys'] || {}).attributes || {}).information_and_surveys || [];
-  const nonLues = infos.filter(i => !i.read).length;
-  const greeting = new Date().getHours() < 12 ? 'Bonjour' : new Date().getHours() < 18 ? 'Bon après-midi' : 'Bonsoir';
-  const nextTitle = nextLesson ? esc(nextLesson.lesson || 'Cours') : 'Aucun cours proche';
-  const nextDetail = nextLesson
-    ? esc(nextLesson.dayLabel + ' · ' + (nextLesson.start_time || 'horaire à confirmer') + (nextLesson.classroom ? ' · salle ' + nextLesson.classroom : ''))
-    : 'Votre emploi du temps est à jour';
-  return variables.css + \`
-  <div class="hero">
-    <div class="hero-top">
-      <div style="flex:1;min-width:0">
-        <div class="hero-kicker">\${greeting} · PRONOTE</div>
-        <div class="hero-name">\${esc(prenom)}</div>
-        <div class="hero-meta">\${[classe, periode, etablissement].filter(Boolean).map(esc).join(' · ') || 'Espace scolaire'}</div>
-      </div>
-      <div class="hero-score">
-        <strong>\${moy}</strong>
-        <span>\${esc(moyLab)} · /20</span>
-      </div>
-    </div>
-    <div class="hero-metrics">
-      <div class="hero-metric">
-        <div class="hero-label">Prochain cours</div>
-        <div class="hero-value">\${nextTitle}</div>
-        <div class="hero-detail">\${nextDetail}</div>
-      </div>
-      <div class="hero-metric">
-        <div class="hero-label">Travail à faire</div>
-        <div class="hero-value">\${hwTodo} devoir\${hwTodo === 1 ? '' : 's'}</div>
-        <div class="hero-detail">Devoirs non terminés</div>
-      </div>
-      <div class="hero-metric">
-        <div class="hero-label">À consulter</div>
-        <div class="hero-value">\${(unreadMsg || 0) + nonLues} élément\${(unreadMsg || 0) + nonLues === 1 ? '' : 's'}</div>
-        <div class="hero-detail">\${unreadMsg || 0} message\${unreadMsg === 1 ? '' : 's'} · \${nonLues} info\${nonLues === 1 ? '' : 's'}</div>
-      </div>
-      <div class="hero-metric">
-        <div class="hero-label">Réveil Pronote</div>
-        <div class="hero-value">\${reveil}</div>
-        <div class="hero-detail">Prochaine alarme enregistrée</div>
-      </div>
-    </div>
-  </div>\`;
-]]]`);
-
-    // ── Templates button-card ─────────────────────────────────
-    const buttonCardTemplates = {
-      pronote_core: {
-        show_name: false, show_icon: false, show_state: false,
-        triggers_update: triggers,
-        tap_action: { action: "none" },
-        hold_action: { action: "none" },
-        styles: {
-          grid: [
-            { "grid-template-areas": '"html"' },
-            { "grid-template-columns": "1fr" },
-            { "grid-template-rows": "auto" },
-          ],
-          custom_fields: {
-            html: [
-              { "text-align": "left" },
-              { "justify-self": "stretch" },
-              { "white-space": "normal" },
-              { "font-size": "14px" },
-              { "line-height": "1.35" },
-            ],
-          },
-        },
-        variables: { css: css },
-      },
-      pronote_base: {
-        template: "pronote_core",
-        styles: {
-          card: [
-            { padding: "18px" },
-            { "border-radius": "24px" },
-            { background: "var(--ha-card-background, var(--card-background-color, #fff))" },
-            { border: "1px solid var(--divider-color, rgba(127,127,127,0.14))" },
-            { "box-shadow": "0 8px 28px rgba(15,23,42,0.08)" },
-            { transition: "box-shadow 180ms ease, transform 180ms ease" },
-            { cursor: "default" },
-            { "pointer-events": "auto" },
-          ],
-        },
-      },
-      pronote_hero: {
-        template: "pronote_core",
-        styles: {
-          card: [
-            { padding: "0" },
-            { "border-radius": "22px" },
-            { overflow: "hidden" },
-            { border: "none" },
-            { cursor: "default" },
-            { "pointer-events": "auto" },
-          ],
-        },
-      },
-      pronote_tab: {
-        show_name: true, show_icon: false, show_state: false,
-        styles: {
-          card: [
-            { padding: "11px 16px" },
-            { "border-radius": "16px" },
-            { background: "var(--ha-card-background, var(--card-background-color, #fff))" },
-            { border: "1px solid var(--divider-color, rgba(127,127,127,0.16))" },
-            { "box-shadow": "none" },
-            { "font-weight": "700" },
-            { "min-height": "46px" },
-          ],
-          name: [{ "font-size": "14px" }],
-        },
-        state: [{
-          operator: "template",
-          value: "[[[ return !!entity && entity.state === name ]]]",
-          styles: {
-            card: [
-              { background: "linear-gradient(120deg, #0284c7, #4f46e5)" },
-              { color: "#fff" },
-              { border: "1px solid transparent" },
-              { "box-shadow": "0 6px 18px rgba(79,70,229,.24)" },
-            ],
-          },
-        }],
-      },
-      pronote_edt: { template: "pronote_base", custom_fields: { html: edtHtml } },
+    // « unavailable » = hass-pronote n'a pas pu lire la donnée : ne jamais la
+    // présenter comme une liste vide (« rien à faire »).
+    const down = (suffixes) => {
+      const found = suffixes.map((x) => states[p + x]).filter(Boolean);
+      return found.length > 0 && found.every((x) => x.state === "unavailable");
+    };
+    const missing = {
+      timetable: down(["today_s_timetable", "tomorrow_s_timetable", "next_day_s_timetable", "period_s_timetable"]),
+      homework: down(["homework", "period_s_homework"]),
+      grades: down(["grades"]),
+      averages: down(["averages"]),
+      life: down(["absences", "delays"]),
+      menus: down(["menus"]),
+      infos: down(["information_and_surveys"]),
+      discussions: down(["discussions"]),
+      evaluations: down(["evaluations"]),
     };
 
-    // ── Cartes onglets enfants ────────────────────────────────
-    const tabsCards = children.map((child) => ({
-      type: "custom:button-card",
-      template: "pronote_tab",
-      name: child.name,
-      entity: SEL,
-      grid_options: { columns: 4, rows: 1 },
-      tap_action: {
-        action: "call-service",
-        service: "select.select_option",
-        service_data: { entity_id: SEL, option: child.name },
-      },
-    }));
-
-    // ── Vues ──────────────────────────────────────────────────
-    const card = (template, html, columns = "full") => ({
-      type: "custom:button-card",
-      template,
-      grid_options: { columns, rows: "auto" },
-      custom_fields: { html },
-    });
-
-    const views = [{
-      title: "Pronote",
-      path: "pronote",
-      icon: "mdi:school",
-      type: "sections",
-      max_columns: 3,
-      sections: [
-        { type: "grid", column_span: 3, cards: tabsCards },
-        { type: "grid", column_span: 3, cards: [card("pronote_hero", heroHtml)] },
-        {
-          type: "grid",
-          column_span: 3,
-          cards: [
-            card("pronote_base", agendaHtml, 8),
-            card("pronote_base", summaryHtml, 4),
-          ],
-        },
-        {
-          type: "grid",
-          column_span: 3,
-          cards: [
-            card("pronote_edt", edtHtml, 8),
-            card("pronote_base", cantineHtml, 4),
-          ],
-        },
-        {
-          type: "grid",
-          column_span: 3,
-          cards: [
-            card("pronote_base", evalHtml, 6),
-            card("pronote_base", notesHtml, 6),
-          ],
-        },
-        {
-          type: "grid",
-          column_span: 3,
-          cards: [
-            card("pronote_base", moyHtml, 6),
-            card("pronote_base", evolutionHtml, 6),
-          ],
-        },
-        {
-          type: "grid",
-          column_span: 3,
-          cards: [
-            card("pronote_base", devoirsHtml, 6),
-            card("pronote_base", infosHtml, 6),
-          ],
-        },
-        {
-          type: "grid",
-          column_span: 3,
-          cards: [
-            card("pronote_base", vieHtml, 6),
-            card("pronote_base", statusHtml, 6),
-          ],
-        },
-      ],
-    }];
-
-    return { button_card_templates: buttonCardTemplates, views };
+    return {
+      missing,
+      degraded: Object.keys(missing).some((k) => missing[k]),
+      now,
+      todayKey,
+      name: child.name || "Élève",
+      school: child.school || attributes("class").establishment || "",
+      className: state("class") || attributes("class").class_name || "",
+      period: current.name,
+      byDay,
+      days,
+      focusDay,
+      next,
+      tests,
+      homework,
+      todo,
+      periods: allPeriods,
+      overall: current.overall !== null ? current.overall : previous ? previous.overall : null,
+      overallLabel:
+        current.overall === null && previous ? "Moyenne · " + previous.name : "Moyenne générale",
+      delta: current.overall !== null && previous ? current.overall - previous.overall : null,
+      previousName: previous ? previous.name : "",
+      life: schoolLife(states, p),
+      menus,
+      infos,
+      discussions,
+      unreadInfos: infos.filter((i) => !i.read).length,
+      unreadMessages:
+        num(discussionAttr.unread_count) !== null
+          ? num(discussionAttr.unread_count)
+          : discussions.reduce((s, d) => s + d.unread, 0),
+      evaluations,
+      alarm: alarm && !isNaN(alarm.getTime()) && alarm > now ? alarm : null,
+      server: state("server_status"),
+      updated: updated ? new Date(updated) : null,
+      empty: !Object.keys(states).some((id) => id.indexOf(p) === 0),
+    };
   }
-}
 
-// Redéfinit l'élément si Home Assistant a remplacé window.customElements
-// entre-temps (registre scoped). Vérifie périodiquement pendant 30 s.
-(function defineStrategyWhenReady() {
-  const TAG = "ll-strategy-dashboard-pronote";
+  /* ───────────────────────── Icônes (tracés originaux) ───────────────────────── */
 
-  const defineIfMissing = () => {
-    if (!customElements.get(TAG)) {
-      try {
-        customElements.define(TAG, PronoteDashboardStrategy);
-      } catch (e) {
-        // Déjà défini dans ce registre entre-temps → on ignore.
-      }
+  const ICONS = {
+    home: "M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10",
+    week: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+    book: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h10",
+    chart: "M5 20v-8M12 20V5M19 20v-11",
+    user: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6",
+    mail: "M4 6h16v12H4zM4 7l8 6 8-6",
+    food: "M7 3v8M4 3v5a3 3 0 006 0V3M7 11v10M17 3c-2 2-3 5-3 9h4v9M17 3v9",
+    clock: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l4 2",
+    check: "M5 13l4 4 10-10",
+    alert: "M12 4l9 16H3zM12 10v4M12 17v.5",
+    arrow: "M9 6l6 6-6 6",
+  };
+  const icon = (name) =>
+    '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
+
+  /* ───────────────────────── Fragments de rendu ───────────────────────── */
+
+  const emptyState = (title, text) =>
+    '<div class="empty"><b>' + esc(title) + "</b>" + (text ? "<span>" + esc(text) + "</span>" : "") + "</div>";
+
+  const unavailable = () =>
+    emptyState("Données indisponibles", "Pronote n’a pas pu être lu. Nouvelle tentative automatique.");
+
+  const panel = (id, ico, title, aside, body, extra) =>
+    '<section class="panel ' + (extra || "") + '" data-panel="' + id + '"><header>' +
+    '<span class="ph">' + icon(ico) + "</span><h2>" + esc(title) + "</h2>" +
+    '<span class="aside">' + esc(aside) + "</span></header>" +
+    '<div class="list" data-scroll="' + id + '">' + body + "</div></section>";
+
+  function lessonRow(l, now, isNext) {
+    const live = !l.canceled && now >= l.start && now < l.end;
+    const past = now >= l.end;
+    const tags = [];
+    if (l.canceled) tags.push('<em class="tag bad">' + esc(l.status || "Annulé") + "</em>");
+    else if (l.status) tags.push('<em class="tag warn">' + esc(l.status) + "</em>");
+    if (live) tags.push('<em class="tag live">En cours</em>');
+    else if (isNext) tags.push('<em class="tag accent">Prochain</em>');
+    if (l.test) tags.push('<em class="tag warn">Contrôle</em>');
+    if (l.detention) tags.push('<em class="tag bad">Retenue</em>');
+    let progress = "";
+    if (live) {
+      const pct = Math.round(((now - l.start) / (l.end - l.start)) * 100);
+      progress = '<div class="progress"><i style="width:' + pct + '%"></i></div>';
     }
+    const meta = [l.teacher, l.room ? "Salle " + l.room : ""].filter(Boolean).join(" · ");
+    return (
+      '<div class="lesson' + (l.canceled ? " off" : "") + (past ? " past" : "") +
+      (live ? " now" : "") + '"><div class="time"><b>' + esc(l.startTime) + "</b><span>" +
+      esc(l.endTime) + '</span></div><i class="rail" style="background:' + l.color + '"></i>' +
+      '<div class="body"><div class="title">' + esc(l.subject) + "</div>" +
+      (tags.length ? '<div class="tags">' + tags.join("") + "</div>" : "") +
+      (meta ? '<div class="meta">' + esc(meta) + "</div>" : "") +
+      progress + "</div></div>"
+    );
+  }
+
+  function dayLessons(lessons, model) {
+    let out = "";
+    let previousEnd = null;
+    lessons.forEach((l) => {
+      if (previousEnd) {
+        const gap = Math.round((l.start - previousEnd) / 60000);
+        if (gap >= 40) {
+          const lunch = previousEnd.getHours() >= 11 && previousEnd.getHours() < 14;
+          out += '<div class="gap"><span>' + (lunch ? "Pause déjeuner" : "Temps libre") + " · " +
+            duration(gap) + "</span></div>";
+        }
+      }
+      if (!previousEnd || l.end > previousEnd) previousEnd = l.end;
+      out += lessonRow(l, model.now, l === model.next);
+    });
+    return out;
+  }
+
+  function dayPanel(model) {
+    if (model.missing.timetable) return panel("day", "clock", "Ma journée", "", unavailable(), "p-day");
+    if (!model.focusDay) {
+      return panel("day", "clock", "Ma journée", "", emptyState("Aucun cours à venir", "Profitez bien !"), "p-day");
+    }
+    const lessons = model.byDay[model.focusDay];
+    const active = lessons.filter((l) => !l.canceled);
+    const range = active.length
+      ? active[0].startTime + " – " + active[active.length - 1].endTime
+      : "";
+    let body = "";
+    const diff = dayDiff(model.focusDay, model.todayKey);
+    if (diff > 0) {
+      body += '<div class="banner">' +
+        (model.byDay[model.todayKey] ? "Journée terminée" : "Pas de cours aujourd’hui") +
+        " · " + (diff === 1 ? "reprise demain" : "reprise dans " + diff + " jours") + "</div>";
+    }
+    body += dayLessons(lessons, model);
+    return panel(
+      "day", "clock",
+      diff === 0 ? "Ma journée" : relDay(model.focusDay, model.todayKey),
+      range, body, "p-day",
+    );
+  }
+
+  function homeworkRow(h, model, full) {
+    const late = h.date && h.date < model.todayKey && !h.done;
+    const files = full
+      ? h.files
+          .map((f) => '<a data-key="' + esc(f.url) + '" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.name) + "</a>")
+          .join("")
+      : "";
+    return (
+      '<div class="hw' + (h.done ? " done" : "") + '"><i class="rail" style="background:' + h.color + '"></i>' +
+      '<div class="body"><div class="title">' + esc(h.subject) +
+      (late ? ' <em class="tag bad">En retard</em>' : "") +
+      (h.done ? ' <em class="tag live">Fait</em>' : "") + "</div>" +
+      (h.description ? '<div class="desc' + (full ? " full" : "") + '">' + esc(h.description) + "</div>" : "") +
+      (files ? '<div class="files">' + files + "</div>" : "") + "</div></div>"
+    );
+  }
+
+  function homeworkGrouped(list, model, full) {
+    let out = "";
+    let last = null;
+    list.forEach((h) => {
+      if (h.date !== last) {
+        last = h.date;
+        out += '<div class="sep">' + esc(h.date ? relDay(h.date, model.todayKey) : "Sans date") + "</div>";
+      }
+      out += homeworkRow(h, model, full);
+    });
+    return out;
+  }
+
+  function homeworkPanel(model, full) {
+    if (model.missing.homework) return panel("homework", "book", "Devoirs", "", unavailable(), "p-hw");
+    let body = "";
+    if (model.tests.length) {
+      body += model.tests
+        .slice(0, full ? 5 : 2)
+        .map(
+          (l) =>
+            '<div class="banner warn">Contrôle · ' + esc(l.subject) + " · " +
+            esc(relDay(l.date, model.todayKey)) + " " + esc(l.startTime) + "</div>",
+        )
+        .join("");
+    }
+    const list = full ? model.homework : model.todo;
+    body += list.length
+      ? homeworkGrouped(list, model, full)
+      : emptyState("Rien à faire", "Aucun devoir en attente.");
+    return panel("homework", "book", "Devoirs", plural(model.todo.length, "à faire", "à faire"), body, "p-hw");
+  }
+
+  const gradeTone = (value, outOf) => {
+    if (value === null) return "mute";
+    const on20 = (value * 20) / outOf;
+    return on20 >= 14 ? "good" : on20 >= 10 ? "ok" : "low";
   };
 
-  defineIfMissing();
+  function gradeRow(g) {
+    const meta = [
+      shortDate(g.date),
+      g.coefficient !== null && g.coefficient !== 1 ? "coef. " + fmtNum(g.coefficient, g.coefficient % 1 ? 2 : 0) : "",
+      g.classAverage !== null ? "classe " + fmtNum(g.classAverage) : "",
+    ].filter(Boolean);
+    const score =
+      g.value === null
+        ? '<span class="score mute"><b class="txt">' + esc(g.raw || "–") + "</b></span>"
+        : '<span class="score ' + gradeTone(g.value, g.outOf) + (g.outOf === 20 ? " on20" : "") + '"><b>' + esc(g.raw.replace(".", ",")) +
+          "</b><small>/" + fmtNum(g.outOf, g.outOf % 1 ? 1 : 0) + "</small></span>";
+    return (
+      '<div class="grade">' + score + '<div class="body"><div class="title">' + esc(g.subject) + "</div>" +
+      '<div class="meta">' + esc(meta.join(" · ")) + "</div>" +
+      (g.comment ? '<div class="desc">' + esc(g.comment) + "</div>" : "") + "</div></div>"
+    );
+  }
 
-  // Si HA remplace le registre après le premier define, on redéfinit.
+  const latestGrades = (model) => {
+    for (let i = model.periods.length - 1; i >= 0; i--) {
+      if (model.periods[i].grades.length) return model.periods[i];
+    }
+    return model.periods[model.periods.length - 1];
+  };
+
+  function gradesPanel(model, period) {
+    if (model.missing.grades && period.id === "current") {
+      return panel("grades", "chart", "Dernières notes", period.name, unavailable(), "p-grades");
+    }
+    const body = period.grades.length
+      ? period.grades.map(gradeRow).join("")
+      : emptyState("Pas encore de note", period.name);
+    return panel("grades", "chart", "Dernières notes", period.name, body, "p-grades");
+  }
+
+  function averagesPanel(model, period) {
+    const index = model.periods.indexOf(period);
+    const before = index > 0 ? model.periods[index - 1] : null;
+    const rows = period.averages
+      .filter((a) => a.value !== null)
+      .map((a) => {
+        const old = before && before.averages.find((x) => x.subject === a.subject && x.value !== null);
+        const delta = old ? a.value - old.value : null;
+        const trend =
+          delta === null
+            ? ""
+            : '<span class="trend ' + (delta >= 0.005 ? "up" : delta <= -0.005 ? "down" : "") + '">' +
+              (delta >= 0.005 ? "▲ " : delta <= -0.005 ? "▼ " : "= ") + fmtNum(Math.abs(delta)) + "</span>";
+        const pct = (v) => Math.max(0, Math.min(100, v * 5));
+        return (
+          '<div class="avg"><div class="line"><span class="title">' + esc(a.subject) + "</span>" + trend +
+          "<b>" + fmtNum(a.value) + '</b></div><div class="bar"><i style="width:' + pct(a.value) +
+          "%;background:" + a.color + '"></i>' +
+          (a.classValue !== null ? '<u style="left:' + pct(a.classValue) + '%"></u>' : "") +
+          "</div>" +
+          (a.classValue !== null ? '<div class="meta">Classe ' + fmtNum(a.classValue) + "</div>" : "") +
+          "</div>"
+        );
+      })
+      .join("");
+    return panel(
+      "averages", "chart", "Moyennes par matière",
+      period.overall !== null ? "Générale " + fmtNum(period.overall) : "",
+      rows || (model.missing.averages ? unavailable() : emptyState("Pas de moyenne", period.name)), "p-avg",
+    );
+  }
+
+  function periodsPanel(model, selected) {
+    const columns = model.periods
+      .map((p) => {
+        const height = p.overall === null ? 0 : Math.max(4, Math.min(100, p.overall * 5));
+        return (
+          '<button class="col' + (p === selected ? " on" : "") + '" data-action="period" data-value="' + esc(p.id) +
+          '"><b>' + fmtNum(p.overall) + '</b><span class="track"><i style="height:' + height +
+          '%"></i></span><span>' + esc(p.name) + "</span></button>"
+        );
+      })
+      .join("");
+    return (
+      '<section class="panel p-periods"><header><span class="ph">' + icon("chart") +
+      '</span><h2>Évolution</h2><span class="aside">' + (selected.computed ? "moyenne calculée" : "") +
+      '</span></header><div class="cols">' + columns + "</div></section>"
+    );
+  }
+
+  function evaluationsPanel(model) {
+    const tone = (level) => (/^A\+?$/i.test(level) ? "good" : /^B/i.test(level) ? "ok" : /^[CDE]/i.test(level) ? "low" : "mute");
+    const body = model.evaluations
+      .map(
+        (e) =>
+          '<div class="eval"><div class="title">' + esc(e.subject || e.name) + "</div>" +
+          '<div class="meta">' + esc([shortDate(e.date), e.subject ? e.name : ""].filter(Boolean).join(" · ")) +
+          '</div><div class="tags">' +
+          e.acquisitions
+            .map((a) => '<em class="tag ' + tone(a.level) + '" title="' + esc(a.name) + '">' + esc(a.level) + "</em>")
+            .join("") +
+          "</div></div>",
+      )
+      .join("");
+    return panel("evals", "check", "Compétences", "", body || (model.missing.evaluations ? unavailable() : emptyState("Aucune évaluation")), "p-eval");
+  }
+
+  const MEALS = [
+    ["first_meal", "Entrée"],
+    ["main_meal", "Plat"],
+    ["side_meal", "Accompagnement"],
+    ["cheese", "Fromage"],
+    ["dessert", "Dessert"],
+    ["other_meal", "Autre"],
+  ];
+  const foodNames = (items) =>
+    arr(items)
+      .map((item) => {
+        if (typeof item === "string") return item;
+        const labels = arr(obj(item).labels)
+          .map((l) => (typeof l === "string" ? l : obj(l).name))
+          .filter(Boolean);
+        const name = obj(item).name || "";
+        return name && labels.length ? name + " (" + labels.join(", ") + ")" : name;
+      })
+      .filter(Boolean)
+      .join(", ");
+
+  function menuPanel(model, count) {
+    const body = model.menus
+      .slice(0, count)
+      .map((m) => {
+        const lines = MEALS.map((meal) => {
+          const names = foodNames(m[meal[0]]);
+          return names ? '<div class="meal"><span>' + meal[1] + "</span><b>" + esc(names) + "</b></div>" : "";
+        }).join("");
+        return (
+          '<div class="sep">' + esc(relDay(dayKey(m.date), model.todayKey)) + (m.is_dinner ? " · dîner" : "") +
+          "</div>" + (lines || '<div class="meta">Menu non détaillé</div>')
+        );
+      })
+      .join("");
+    return panel("menu", "food", "Cantine", "", body || (model.missing.menus ? unavailable() : emptyState("Pas de menu publié")), "p-menu");
+  }
+
+  function lifePanel(model) {
+    if (model.missing.life) return panel("life", "user", "Vie scolaire", "", unavailable(), "p-life");
+    const life = model.life;
+    const stat = (value, label, tone) =>
+      '<div class="stat ' + (tone || "") + '"><b>' + value + "</b><span>" + label + "</span></div>";
+    let body =
+      '<div class="stats">' +
+      stat(life.absences, life.absences > 1 ? "absences" : "absence") +
+      stat(life.delays, life.delays > 1 ? "retards" : "retard") +
+      stat(life.unjustified, "non justifié" + (life.unjustified > 1 ? "s" : ""), life.unjustified ? "low" : "good") +
+      stat(life.punishments, life.punishments > 1 ? "sanctions" : "sanction", life.punishments ? "ok" : "") +
+      "</div>";
+    body += life.events.length
+      ? life.events
+          .map((e) => {
+            const tag =
+              e.justified === null
+                ? '<em class="tag warn">Sanction</em>'
+                : e.justified
+                  ? '<em class="tag live">Justifié</em>'
+                  : '<em class="tag bad">Non justifié</em>';
+            return (
+              '<div class="event"><div class="body"><div class="title">' + esc(e.type) + " · " + esc(shortDate(e.date)) +
+              '</div><div class="meta">' + esc([e.detail, e.reason].filter(Boolean).join(" · ")) + "</div></div>" +
+              tag + "</div>"
+            );
+          })
+          .join("")
+      : emptyState("Rien à signaler", "Aucune absence, retard ni sanction.");
+    return panel("life", "user", "Vie scolaire", "", body, "p-life");
+  }
+
+  function infoPanel(model) {
+    const body = model.infos
+      .map(
+        (i) =>
+          '<article class="msg' + (i.read ? "" : " unread") + '"><div class="title">' + esc(i.title) +
+          (i.survey ? ' <em class="tag accent">Sondage</em>' : "") + "</div>" +
+          '<div class="meta">' + esc([i.author, shortDate(i.date)].filter(Boolean).join(" · ")) + "</div>" +
+          (i.content ? '<div class="desc full">' + esc(i.content) + "</div>" : "") + "</article>",
+      )
+      .join("");
+    return panel(
+      "infos", "mail", "Informations", plural(model.unreadInfos, "non lue"),
+      body || (model.missing.infos ? unavailable() : emptyState("Aucune information récente")), "p-infos",
+    );
+  }
+
+  function discussionPanel(model) {
+    const body = model.discussions
+      .map(
+        (d) =>
+          '<article class="msg' + (d.unread ? " unread" : "") + '"><div class="title">' + esc(d.subject) +
+          (d.unread ? ' <em class="tag accent">' + d.unread + "</em>" : "") + "</div>" +
+          '<div class="meta">' + esc(d.creator) + "</div>" +
+          (d.excerpt ? '<div class="desc">' + esc(d.excerpt) + "</div>" : "") + "</article>",
+      )
+      .join("");
+    return panel(
+      "discussions", "mail", "Messagerie", plural(model.unreadMessages, "non lu"),
+      body || (model.missing.discussions ? unavailable() : emptyState("Aucune discussion")), "p-disc",
+    );
+  }
+
+  function weekView(model) {
+    const days = model.days.slice(0, 5);
+    if (!days.length) {
+      return panel("week", "week", "Semaine", "", model.missing.timetable ? unavailable() : emptyState("Aucun cours publié"), "p-day");
+    }
+    return (
+      '<div class="week">' +
+      days
+        .map((key) => {
+          const lessons = model.byDay[key];
+          const count = lessons.filter((l) => !l.canceled).length;
+          const due = model.todo.filter((h) => h.date === key).length;
+          const body =
+            (due ? '<div class="banner">' + plural(due, "devoir") + " à rendre</div>" : "") +
+            dayLessons(lessons, model);
+          return panel("w" + key, "week", relDay(key, model.todayKey), String(count), body, "p-week");
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function hero(model) {
+    const next = model.next;
+    let nextValue = "Aucun cours prévu";
+    let nextSub = "";
+    if (next) {
+      const live = model.now >= next.start;
+      const mins = Math.round(((live ? next.end : next.start) - model.now) / 60000);
+      nextValue = next.subject;
+      if (live) nextSub = "En cours · fin dans " + duration(mins);
+      else if (next.date === model.todayKey) nextSub = "Dans " + duration(mins) + (next.room ? " · salle " + next.room : "");
+      else nextSub = relDay(next.date, model.todayKey) + " · " + next.startTime;
+    }
+    const nextDue = model.todo.find((h) => h.date >= model.todayKey);
+    const inbox = model.unreadInfos + model.unreadMessages;
+    const alarm = model.alarm;
+    const m = model.missing;
+    const inboxDown = m.infos || m.discussions;
+    const kpi = (view, ico, label, value, sub, tone) =>
+      '<button class="kpi ' + (tone || "") + '" data-action="view" data-value="' + view + '">' +
+      '<span class="label">' + icon(ico) + esc(label) + '</span><b>' + esc(value) + "</b><small>" + esc(sub) + "</small></button>";
+    const delta =
+      model.delta === null
+        ? ""
+        : '<span class="delta">' + (model.delta >= 0 ? "▲ " : "▼ ") + fmtNum(Math.abs(model.delta)) + " depuis " +
+          esc(model.previousName) + "</span>";
+    const ring = model.overall === null ? 0 : Math.max(0, Math.min(100, model.overall * 5));
+    const meta = [model.className ? "Classe " + model.className : "", model.period, model.school].filter(Boolean);
+    const hour = model.now.getHours();
+    return (
+      '<div class="hero"><div class="who"><span class="hello">' + (hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour") +
+      " · " + esc(capitalize(frDate(model.todayKey, { weekday: "long", day: "numeric", month: "long" }))) +
+      "</span><h1>" + esc(model.name) + "</h1><p>" + esc(meta.join(" · ")) + "</p></div>" +
+      '<div class="gauge"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.915"/>' +
+      '<circle class="val" cx="18" cy="18" r="15.915" style="stroke-dasharray:' + ring + ' 100"/></svg>' +
+      "<div><b>" + fmtNum(model.overall) + "</b><span>/20</span></div></div>" +
+      '<div class="gl"><span>' + esc(model.overallLabel) + "</span>" + delta + "</div>" +
+      '<div class="kpis">' +
+      kpi("week", "clock", "Prochain cours", m.timetable ? "—" : nextValue, m.timetable ? "Indisponible" : nextSub) +
+      kpi("homework", "book", "Devoirs", m.homework ? "—" : plural(model.todo.length, "à faire", "à faire"),
+        m.homework ? "Indisponible" : nextDue ? nextDue.subject + " · " + relDay(nextDue.date, model.todayKey) : "Tout est à jour") +
+      kpi("messages", "mail", "À consulter", inbox ? plural(inbox, "nouveauté") : inboxDown ? "—" : "Rien de neuf",
+        inboxDown ? "Indisponible" : plural(model.unreadMessages, "message") + " · " + plural(model.unreadInfos, "info"),
+        inbox ? "hot" : "") +
+      kpi("life", "user", "Vie scolaire",
+        m.life ? "—" : model.life.unjustified ? plural(model.life.unjustified, "à justifier", "à justifier") : "En règle",
+        m.life ? "Indisponible" : plural(model.life.absences, "absence") + " · " + plural(model.life.delays, "retard"),
+        model.life.unjustified ? "hot" : "") +
+      kpi("home", "clock", "Réveil", alarm ? hhmm(alarm) : "—",
+        alarm ? relDay(dayKey(alarm), model.todayKey) : "Aucune alarme prévue") +
+      "</div></div>"
+    );
+  }
+
+  const VIEWS = [
+    ["home", "home", "Accueil"],
+    ["week", "week", "Semaine"],
+    ["homework", "book", "Devoirs"],
+    ["grades", "chart", "Notes"],
+    ["life", "user", "Vie scolaire"],
+    ["messages", "mail", "Messages"],
+  ];
+
+  function viewBody(view, model, periodId) {
+    const period =
+      model.periods.find((p) => p.id === periodId) || latestGrades(model);
+    switch (view) {
+      case "week":
+        return weekView(model);
+      case "homework":
+        return '<div class="grid one">' + homeworkPanel(model, true) + "</div>";
+      case "grades":
+        return (
+          '<div class="grid three">' + periodsPanel(model, period) + gradesPanel(model, period) +
+          averagesPanel(model, period) + evaluationsPanel(model) + "</div>"
+        );
+      case "life":
+        return '<div class="grid two">' + lifePanel(model) + menuPanel(model, 7) + "</div>";
+      case "messages":
+        return '<div class="grid two">' + infoPanel(model) + discussionPanel(model) + "</div>";
+      default:
+        return (
+          '<div class="grid home">' + dayPanel(model) + homeworkPanel(model, false) +
+          '<div class="stack">' + gradesPanel(model, latestGrades(model)) + menuPanel(model, 1) + "</div></div>"
+        );
+    }
+  }
+
+  function footer(model) {
+    const labels = {
+      operational: ["good", "Serveur Pronote accessible"],
+      maintenance: ["ok", "Pronote en maintenance"],
+      error: ["low", "Erreur du serveur Pronote"],
+      unreachable: ["low", "Serveur Pronote injoignable"],
+    };
+    const server = labels[model.server] || ["mute", "État du serveur inconnu"];
+    if (model.degraded) server[0] = "low";
+    let sync = "Synchronisation inconnue";
+    if (model.updated && !isNaN(model.updated.getTime())) {
+      const mins = Math.max(0, Math.round((model.now - model.updated) / 60000));
+      sync = mins < 1 ? "Synchronisé à l’instant" : mins < 1440 ? "Synchronisé il y a " + duration(mins)
+        : "Synchronisé le " + shortDate(dayKey(model.updated));
+    }
+    return (
+      '<footer><i class="dot ' + server[0] + '"></i>' + server[1] + " · " + sync +
+      (model.degraded ? ' · <b class="low">Certaines données sont indisponibles</b>' : "") +
+      '<span class="ver">v' + VERSION + "</span></footer>"
+    );
+  }
+
+  function renderDashboard(options) {
+    const model = options.model;
+    const children = options.children;
+    const switcher =
+      children.length > 1
+        ? '<div class="seg children">' +
+          children
+            .map(
+              (c, i) =>
+                '<button data-action="child" data-value="' + i + '" class="' + (i === options.childIndex ? "on" : "") +
+                '"><span class="av">' + esc(String(c.name || "?").charAt(0).toUpperCase()) + "</span>" +
+                esc(c.name) + "</button>",
+            )
+            .join("") +
+          "</div>"
+        : "";
+    const tabs =
+      '<nav class="seg views">' +
+      VIEWS.map(
+        (v) =>
+          '<button data-action="view" data-value="' + v[0] + '" class="' + (options.view === v[0] ? "on" : "") + '">' +
+          icon(v[1]) + "<span>" + v[2] + "</span></button>",
+      ).join("") +
+      "</nav>";
+    const body = model.empty
+      ? panel("empty", "alert", "Aucune donnée", "",
+          emptyState(
+            "Aucun capteur trouvé pour " + model.name,
+            "Vérifiez le préfixe « " + (children[options.childIndex].prefix || "") + " » dans les options de l’intégration.",
+          ), "")
+      : viewBody(options.view, model, options.period);
+    return '<div class="bar-top">' + switcher + tabs + "</div>" + hero(model) + '<main class="v-' + options.view + '">' + body + "</main>" + footer(model);
+  }
+
+  /* ───────────────────────── Styles ───────────────────────── */
+
+  const CSS = `
+:host{display:block;color:var(--primary-text-color,#1b1d2a);}
+*{box-sizing:border-box;margin:0;padding:0;}
+.root{width:100%;--accent:#5b5bd6;--surface:var(--card-background-color,#fff);--muted:var(--secondary-text-color,#676b7e);
+  --line:var(--divider-color,rgba(127,127,150,.18));--soft:rgba(127,127,150,.10);
+  --good:#0f9d63;--ok:#c67c0e;--low:#d9363e;
+  font-family:var(--paper-font-body1_-_font-family,Roboto,"Segoe UI",sans-serif);font-size:14px;line-height:1.4;
+  padding:1em;max-width:120em;margin:0 auto;}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+button:focus{outline:3px solid var(--accent);outline-offset:2px;}
+button:focus:not(.kbd){outline:none;}
+.kbd-mode button:focus,.tv button:focus{outline:3px solid var(--accent);outline-offset:2px;}
+.i{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.bar-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:.35em;}
+.seg{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:1.2em;padding:.3em;margin-bottom:.65em;max-width:100%;overflow-x:auto;scrollbar-width:none;}
+.seg::-webkit-scrollbar{display:none;}
+.seg button{display:flex;align-items:center;white-space:nowrap;padding:.6em .95em;border-radius:.95em;font-weight:600;color:var(--muted);}
+.seg button .i{margin-right:.45em;}
+.seg button.on{background:var(--accent);color:#fff;}
+.av{display:inline-flex;align-items:center;justify-content:center;width:1.7em;height:1.7em;margin-right:.55em;border-radius:50%;background:var(--soft);font-weight:800;}
+.on .av{background:rgba(255,255,255,.22);}
+.hero{display:grid;grid-template-columns:1fr auto auto;grid-column-gap:1.1em;align-items:center;
+  color:#fff;border-radius:1.8em;padding:1.5em;margin-bottom:1em;
+  background-color:#171a33;background-image:linear-gradient(120deg,rgba(23,26,51,1) 20%,rgba(23,26,51,.25) 100%),linear-gradient(var(--accent),var(--accent));
+  box-shadow:0 1em 2.4em -1.2em rgba(23,26,51,.65);}
+.who{min-width:0;}
+.hello{font-size:.8em;letter-spacing:.09em;text-transform:uppercase;opacity:.75;font-weight:700;}
+h1{font-size:2.6em;line-height:1.1;letter-spacing:-.03em;font-weight:800;margin:.1em 0;}
+.who p{opacity:.75;}
+.gauge{position:relative;width:7.4em;height:7.4em;}
+.gauge svg{width:100%;height:100%;transform:rotate(-90deg);}
+.gauge circle{fill:none;stroke:rgba(255,255,255,.14);stroke-width:2.6;}
+.gauge circle.val{stroke:#fff;stroke-linecap:round;}
+.gauge div{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+.gauge b{font-size:1.75em;line-height:1;letter-spacing:-.03em;}
+.gauge span{font-size:.75em;opacity:.65;}
+.gl{display:flex;flex-direction:column;font-weight:700;max-width:13em;}
+.delta{font-weight:500;font-size:.85em;opacity:.75;margin-top:.3em;}
+.kpis{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-gap:.7em;margin-top:1.2em;}
+.kpi{display:block;min-width:0;text-align:left;color:#fff;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);border-radius:1.15em;padding:.85em 1em;}
+.kpi:hover{background:rgba(255,255,255,.16);}
+.kpi.hot{border-color:#ffb84d;background:rgba(255,184,77,.16);}
+.label{display:flex;align-items:center;font-size:.78em;text-transform:uppercase;letter-spacing:.07em;font-weight:700;opacity:.72;}
+.label .i{margin-right:.4em;}
+.kpi b,.kpi small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.kpi b{font-size:1.15em;margin-top:.35em;}
+.kpi small{font-size:.85em;opacity:.7;}
+.grid{display:grid;grid-gap:1em;grid-template-columns:minmax(0,1fr);align-items:start;}
+.stack{display:grid;grid-gap:1em;grid-template-columns:minmax(0,1fr);min-width:0;}
+.wide .grid.home{grid-template-columns:repeat(3,minmax(0,1fr));}
+.wide .grid.two,.medium .grid.two,.medium .grid.home{grid-template-columns:repeat(2,minmax(0,1fr));}
+.wide .grid.three{grid-template-columns:repeat(3,minmax(0,1fr));}
+.medium .grid.three{grid-template-columns:repeat(2,minmax(0,1fr));}
+.p-periods{grid-column:1/-1;}
+.grid.one{max-width:56em;margin:0 auto;}
+.week{display:grid;grid-gap:1em;grid-template-columns:minmax(0,1fr);align-items:start;}
+.medium .week{grid-template-columns:repeat(2,minmax(0,1fr));}
+.wide .week{grid-template-columns:repeat(5,minmax(0,1fr));grid-gap:.7em;}
+.wide .week .panel{padding:.9em .7em;}
+.wide .week .time{width:3.1em;}
+.wide .week .ph{display:none;}
+.panel{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:1.5em;padding:1.1em;box-shadow:0 .6em 1.8em -1.4em rgba(20,22,50,.45);}
+.panel>header{display:flex;align-items:center;margin-bottom:.8em;}
+.ph{display:flex;align-items:center;justify-content:center;width:2.3em;height:2.3em;border-radius:.75em;margin-right:.7em;background:var(--soft);color:var(--accent);flex:none;}
+h2{flex:1;min-width:0;font-size:1.1em;font-weight:750;letter-spacing:-.01em;}
+.aside{font-size:.85em;color:var(--muted);margin-left:.6em;text-align:right;}
+.body{flex:1;min-width:0;}
+.title{font-weight:650;overflow-wrap:break-word;word-wrap:break-word;}
+.meta{font-size:.87em;color:var(--muted);}
+.desc{font-size:.9em;color:var(--muted);margin-top:.2em;overflow-wrap:break-word;word-wrap:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.desc.full{display:block;}
+.files a{display:inline-block;margin:.35em .6em 0 0;color:var(--accent);font-size:.85em;font-weight:600;}
+.lesson,.hw,.grade,.event{display:flex;padding:.7em 0;border-top:1px solid var(--line);}
+.list>.lesson:first-child,.list>.hw:first-child,.list>.grade:first-child{border-top:0;}
+.time{width:3.6em;flex:none;font-variant-numeric:tabular-nums;}
+.time b{display:block;}
+.time span{display:block;font-size:.82em;color:var(--muted);}
+.rail{width:.3em;flex:none;border-radius:1em;margin-right:.8em;}
+.lesson.past{opacity:.45;}
+.lesson.off .title,.lesson.off .time{text-decoration:line-through;opacity:.55;}
+.lesson.now{background:var(--soft);border-radius:1em;border-top-color:transparent;padding:.7em .6em;margin:0 -.6em;}
+.progress,.bar{position:relative;height:.45em;border-radius:1em;background:var(--soft);margin-top:.45em;}
+.progress i,.bar i{display:block;height:100%;border-radius:1em;background:var(--accent);}
+.bar u{position:absolute;top:-.2em;width:.18em;height:.85em;border-radius:1em;background:var(--primary-text-color,#1b1d2a);opacity:.65;}
+.gap{text-align:center;font-size:.8em;color:var(--muted);padding:.35em;border-top:1px dashed var(--line);}
+.tags{display:flex;flex-wrap:wrap;}
+.tag{display:inline-block;font-style:normal;font-size:.74em;font-weight:750;padding:.15em .65em;margin:.3em .35em 0 0;border-radius:2em;background:var(--soft);white-space:nowrap;}
+.title>.tag{margin-top:0;}
+.event>.tag{align-self:center;margin:0 0 0 .6em;}
+.tag.accent{background:var(--accent);color:#fff;}
+.tag.live,.tag.good{background:rgba(15,157,99,.16);color:var(--good);}
+.tag.warn,.tag.ok{background:rgba(198,124,14,.17);color:var(--ok);}
+.tag.bad,.tag.low{background:rgba(217,54,62,.15);color:var(--low);}
+.sep{font-size:.78em;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:.9em 0 .25em;}
+.sep:first-child{padding-top:0;}
+.hw{border-top:0;padding:.45em 0;}
+.hw.done{opacity:.55;}
+.banner{border-radius:.85em;padding:.55em .8em;margin-bottom:.5em;font-weight:600;font-size:.9em;background:var(--soft);}
+.banner.warn{background:rgba(198,124,14,.16);color:var(--ok);}
+.score{display:flex;flex-direction:column;align-items:center;justify-content:center;width:3.7em;min-height:3.4em;flex:none;border-radius:1em;margin-right:.8em;background:var(--soft);align-self:flex-start;}
+.score b{font-size:1.2em;line-height:1.1;}
+.score b.txt{font-size:.72em;overflow-wrap:break-word;word-break:break-word;text-align:center;}
+.score small{font-size:.72em;opacity:.75;}
+.good{color:var(--good);}.ok{color:var(--ok);}.low{color:var(--low);}
+.score.good{background:rgba(15,157,99,.14);}.score.ok{background:rgba(198,124,14,.15);}.score.low{background:rgba(217,54,62,.13);}
+.avg{padding:.55em 0;}
+.avg .line{display:flex;align-items:baseline;}
+.avg .title{flex:1;min-width:0;}
+.avg b{margin-left:.6em;font-variant-numeric:tabular-nums;}
+.trend{font-size:.78em;color:var(--muted);margin-left:.5em;white-space:nowrap;}
+.trend.up{color:var(--good);}.trend.down{color:var(--low);}
+.cols{display:flex;justify-content:space-around;align-items:flex-end;}
+.col{display:flex;flex-direction:column;align-items:center;flex:1;padding:.5em;border-radius:1em;font-size:.95em;}
+.col.on{background:var(--soft);}
+.track{display:flex;align-items:flex-end;width:2.6em;height:6em;margin:.4em 0;border-radius:.7em;background:var(--soft);overflow:hidden;}
+.track i{display:block;width:100%;background:var(--accent);}
+.eval,.msg{padding:.7em 0;border-top:1px solid var(--line);}
+.list>.eval:first-child,.list>.msg:first-child{border-top:0;}
+.msg.unread .title:before{content:"";display:inline-block;width:.55em;height:.55em;margin-right:.45em;border-radius:50%;background:var(--accent);}
+.meal{display:flex;padding:.25em 0;}
+.meal span{width:8.5em;flex:none;color:var(--muted);font-size:.87em;}
+.meal b{flex:1;min-width:0;font-weight:600;}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-gap:.5em;margin-bottom:.8em;}
+.stat{text-align:center;background:var(--soft);border-radius:1em;padding:.6em .2em;}
+.stat b{display:block;font-size:1.6em;}
+.stat span{font-size:.76em;color:var(--muted);}
+.empty{text-align:center;padding:1.6em .5em;}
+.empty b{display:block;}
+.empty span{font-size:.9em;color:var(--muted);}
+.more{display:none;text-align:center;font-size:.85em;font-weight:700;color:var(--accent);padding-top:.4em;}
+footer{display:flex;align-items:center;font-size:.82em;color:var(--muted);padding:.9em .4em 0;}
+.ver{margin-left:auto;opacity:.7;}
+.dot{width:.65em;height:.65em;border-radius:50%;margin-right:.55em;background:#9a9db0;}
+.dot.good{background:var(--good);}.dot.ok{background:var(--ok);}.dot.low{background:var(--low);}
+
+/* Largeur moyenne (tablette, petite fenêtre) */
+.medium .kpis{grid-template-columns:repeat(3,minmax(0,1fr));}
+
+/* Téléphone */
+.phone{padding:.6em;}
+.phone .bar-top{display:block;}
+.phone .seg.children button{flex:1;justify-content:center;}
+.phone .seg.views button{flex:1;flex-direction:column;padding:.45em .3em;font-size:.76em;}
+.phone .seg.views button .i{margin:0 0 .2em;width:1.6em;height:1.6em;}
+.phone .seg.views button span{white-space:nowrap;}
+.phone .hero{grid-template-columns:minmax(0,1fr) auto;padding:1.2em;border-radius:1.5em;}
+.phone h1{font-size:2.1em;}
+.phone .gauge{width:6em;height:6em;}
+.phone .gl{grid-column:1/-1;flex-direction:row;justify-content:space-between;max-width:none;margin-top:.6em;font-size:.9em;}
+.phone .kpis{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:.8em;}
+.phone .kpi:first-child{grid-column:1/-1;}
+
+/* TV : tout tient à l'écran, sans défilement sur l'accueil */
+.tv{max-width:none;display:flex;flex-direction:column;}
+.tv.fit{overflow:hidden;}
+.tv .panel:focus{outline:3px solid var(--accent);outline-offset:2px;}
+.tv .bar-top{flex:none;flex-wrap:nowrap;}
+.tv{padding:.7em 1em;}
+.tv .seg{margin-bottom:.5em;}
+.tv .seg button{padding:.35em .85em;}
+.tv .hero{flex:none;grid-template-columns:15.5em auto minmax(0,1fr);padding:.8em 1.1em;margin-bottom:.7em;border-radius:1.4em;}
+.tv .hello{font-size:.68em;}
+.tv h1{font-size:2em;}
+.tv .who p{font-size:.8em;}
+.tv .gauge{width:5em;height:5em;}
+.tv.narrow .hero{grid-template-columns:minmax(0,1fr) auto;}
+.tv.narrow .kpis{grid-column:1/-1;margin-top:.5em;}
+.tv.narrow .seg button{padding:.35em .55em;}
+.tv.narrow .seg button .i{display:none;}
+.tv .gauge b{font-size:1.25em;}
+.tv .gl{display:none;}
+.tv .kpis{grid-column:auto;margin-top:0;grid-gap:.45em;}
+.tv .kpi{padding:.5em .65em;}
+.tv .label{font-size:.66em;letter-spacing:.04em;}
+.tv .label .i{display:none;}
+.tv .kpi b{font-size:1em;}
+.tv .kpi small{font-size:.74em;}
+.tv .panel{padding:.75em .9em;border-radius:1.2em;}
+.tv .panel>header{margin-bottom:.4em;}
+.tv .ph{width:1.9em;height:1.9em;}
+.tv .gap,.tv .grid.home .lesson.past,.tv .grid.home .p-grades .desc{display:none;}
+.tv .grid.home .time{width:3.3em;}
+.tv .grid.home .banner{padding:.3em .65em;margin-bottom:.3em;font-size:.82em;}
+.tv .grid.home .sep{padding:.45em 0 .1em;}
+.tv .grid.home .hw{padding:.25em 0;}
+.tv .grid.home .desc{-webkit-line-clamp:1;}
+.tv .grid.home .grade{padding:.35em 0;}
+.tv .grid.home .score{width:3.2em;min-height:2.6em;}
+.tv .grid.home .score.on20 small{display:none;}
+.tv .grid.home .meal{padding:.1em 0;}
+.tv main{flex:1 0 auto;min-height:0;}
+.tv.fit main{flex:1 1 0;}
+.tv.fit main.v-home{overflow:hidden;}
+.tv.fit .grid.home{height:100%;align-items:stretch;grid-template-rows:minmax(0,1fr);}
+.tv.fit .grid.home>.panel,.tv.fit .grid.home>.stack>.panel{display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+.tv.fit .grid.home>.stack{min-height:0;grid-template-rows:minmax(0,3fr) minmax(0,2fr);}
+.tv.fit .grid.home .panel>header{flex:none;}
+.tv.fit .grid.home .list{flex:1 1 0;min-height:0;overflow:hidden;}
+.tv.fit .grid.home .panel>.more.show{display:block;flex:none;}
+.tv.fit .grid.home .lesson{padding-top:.3em;padding-bottom:.3em;line-height:1.25;}
+.tv.fit .grid.home .lesson .tags{float:right;}
+.tv.fit .grid.home .lesson .tag{margin-top:0;}
+.tv footer{flex:none;padding-top:.35em;font-size:.72em;}
+`;
+
+  /* ───────────────────────── Carte ───────────────────────── */
+
+  const TV_UA = /SmartTV|SMART-TV|Tizen|Web0S|webOS|BRAVIA|Android TV|GoogleTV|HbbTV|NetCast|VIDAA|AFT[A-Z]|CrKey/i;
+
+  function defineCard(registry) {
+    if (registry.get(CARD_TAG)) return;
+
+    class PronoteDashboardCard extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+        this.shadowRoot.innerHTML = "<style>" + CSS + '</style><div class="root"></div>';
+        this._root = this.shadowRoot.querySelector(".root");
+        this._config = {};
+        this._view = "home";
+        this._period = null;
+        this._child = null;
+        this._pausedUntil = 0;
+        this._lastRotation = Date.now();
+        this._signature = null;
+        this._root.addEventListener("click", (event) => this._onClick(event));
+        this._root.addEventListener("keydown", (event) => this._onKey(event));
+        this._onResize = () => this._layout();
+      }
+
+      setConfig(config) {
+        this._config = config || {};
+        if (this._config.view) this._view = this._config.view;
+      }
+
+      set hass(hass) {
+        this._hass = hass;
+        if (this._renderedHass !== hass) this._update(false);
+      }
+
+      get hass() {
+        return this._hass;
+      }
+
+      getCardSize() {
+        return 12;
+      }
+
+      getGridOptions() {
+        return { columns: "full" };
+      }
+
+      connectedCallback() {
+        window.addEventListener("resize", this._onResize);
+        if (window.ResizeObserver && !this._observer) {
+          this._observer = new window.ResizeObserver(() => this._layout());
+          this._observer.observe(this);
+        }
+        this._timer = setInterval(() => this._tick(), 5000);
+        this._minute = null;
+        this._update(true);
+      }
+
+      disconnectedCallback() {
+        window.removeEventListener("resize", this._onResize);
+        if (this._observer) this._observer.disconnect();
+        this._observer = null;
+        clearInterval(this._timer);
+      }
+
+      _isTv() {
+        if (typeof this._config.tv === "boolean") return this._config.tv;
+        const query = String((window.location && window.location.search) || "");
+        if (/[?&]tv=0\b/.test(query)) return false;
+        if (/[?&]tv(=1)?(&|$)/.test(query)) return true;
+        return TV_UA.test((window.navigator && window.navigator.userAgent) || "");
+      }
+
+      _children(config) {
+        const pinned = this._config.child;
+        if (!pinned) return config.children;
+        return config.children.filter((c) => c.slug === pinned || c.name === pinned);
+      }
+
+      _childIndex(children, config) {
+        if (this._child !== null && children[this._child]) return this._child;
+        const selected = obj(this._hass.states[config.selectEntityId]).state;
+        const index = children.findIndex((c) => c.name === selected);
+        return index < 0 ? 0 : index;
+      }
+
+      _tick() {
+        if (!this._hass) return;
+        const now = Date.now();
+        const rotate = this._config.rotate !== undefined ? Number(this._config.rotate) : this._isTv() ? 30 : 0;
+        if (rotate > 0 && now > this._pausedUntil && now - this._lastRotation >= rotate * 1000) {
+          const config = findConfig(this._hass.states);
+          const children = this._children(config);
+          this._lastRotation = now;
+          if (children.length > 1) {
+            this._child = (this._childIndex(children, config) + 1) % children.length;
+            this._period = null;
+            this._view = "home";
+            this._update(true);
+            return;
+          }
+        }
+        if (Math.floor(now / 60000) !== this._minute) this._update(true);
+      }
+
+      /* Navigation aux flèches de la télécommande (mode TV uniquement). */
+      _onKey(event) {
+        this._root.classList.add("kbd-mode");
+        this._pausedUntil = Date.now() + 120000;
+        const direction = { 37: "left", 38: "up", 39: "right", 40: "down" }[event.keyCode];
+        if (!direction || !this._root.classList.contains("tv")) return;
+        const current = this.shadowRoot.activeElement;
+        if (!current) return;
+        const from = current.getBoundingClientRect();
+        const vertical = direction === "up" || direction === "down";
+        const sign = direction === "down" || direction === "right" ? 1 : -1;
+
+        // Panneau plus grand que l'écran : on fait d'abord défiler la page.
+        if (vertical && (sign > 0 ? from.bottom > window.innerHeight + 1 : from.top < -1)) {
+          this._scroller().scrollTop += sign * window.innerHeight * 0.5;
+          event.preventDefault();
+          return;
+        }
+        let best = null;
+        let bestScore = Infinity;
+        this._root.querySelectorAll("button, a[href], .panel[tabindex]").forEach((el) => {
+          if (el === current) return;
+          const to = el.getBoundingClientRect();
+          if (!to.width || !to.height) return;
+          const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+          const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+          const ahead = vertical
+            ? sign > 0 ? to.top >= from.bottom - 2 : to.bottom <= from.top + 2
+            : sign > 0 ? to.left >= from.right - 2 : to.right <= from.left + 2;
+          if (!ahead) return;
+          const score = vertical ? Math.abs(dy) + Math.abs(dx) * 0.3 : Math.abs(dx) + Math.abs(dy) * 3;
+          if (score < bestScore) {
+            best = el;
+            bestScore = score;
+          }
+        });
+        if (best) {
+          best.focus();
+          if (best.scrollIntoView) best.scrollIntoView({ block: "nearest" });
+          event.preventDefault();
+        }
+      }
+
+      /* Élément qui défile réellement (HA peut utiliser un conteneur interne). */
+      _scroller() {
+        let node = this;
+        while (node) {
+          if (node.nodeType === 1 && node.scrollHeight > node.clientHeight + 1) {
+            if (/auto|scroll/.test(window.getComputedStyle(node).overflowY)) return node;
+          }
+          node = node.assignedSlot || node.parentNode || node.host;
+        }
+        return document.scrollingElement || document.documentElement;
+      }
+
+      _onClick(event) {
+        const button = event.target && event.target.closest ? event.target.closest("[data-action]") : null;
+        if (!button) return;
+        const action = button.getAttribute("data-action");
+        const value = button.getAttribute("data-value");
+        this._pausedUntil = Date.now() + 120000;
+        if (action === "view") this._view = value;
+        else if (action === "period") this._period = value;
+        else if (action === "child") {
+          const config = findConfig(this._hass.states);
+          const child = this._children(config)[Number(value)];
+          this._child = Number(value);
+          this._period = null;
+          // Mémorise le choix côté Home Assistant (conservé après redémarrage).
+          if (child && this._hass.callService && !this._config.child) {
+            this._hass.callService("select", "select_option", {
+              entity_id: config.selectEntityId,
+              option: child.name,
+            });
+          }
+        }
+        this._update(true);
+        const again = this._root.querySelector('[data-action="' + action + '"][data-value="' + value + '"]');
+        if (again) again.focus();
+      }
+
+      /* Ne re-dessine que si une entité utile a changé. */
+      _changed(config, children) {
+        const states = this._hass.states;
+        const prefixes = children.map((c) => c.prefix).filter(Boolean);
+        const ids = Object.keys(states).filter(
+          (id) =>
+            id === config.entityId ||
+            id === config.selectEntityId ||
+            prefixes.some((p) => id.indexOf(p) === 0),
+        );
+        const refs = ids.map((id) => states[id]);
+        const previous = this._signature;
+        this._signature = refs;
+        return !previous || previous.length !== refs.length || refs.some((r, i) => r !== previous[i]);
+      }
+
+      _update(force) {
+        if (!this._hass) return;
+        this._renderedHass = this._hass;
+        const config = findConfig(this._hass.states);
+        const children = this._children(config);
+        const selected = obj(this._hass.states[config.selectEntityId]).state;
+        // Un changement fait depuis un autre écran reprend la main.
+        if (this._selected !== undefined && selected !== this._selected) this._child = null;
+        this._selected = selected;
+        if (!this._changed(config, children) && !force) return;
+        const now = new Date();
+        this._minute = Math.floor(now.getTime() / 60000);
+
+        if (!children.length) {
+          this._root.innerHTML = panel(
+            "setup", "alert", "Configuration Pronote", "",
+            emptyState(
+              config.found ? "Aucun enfant configuré" : "Capteur de configuration introuvable",
+              "Paramètres → Appareils et services → Pronote Dashboard → Configurer.",
+            ), "",
+          );
+          return;
+        }
+
+        const index = this._childIndex(children, config);
+        const model = buildModel(this._hass.states, children[index], now);
+        const scroll = {};
+        // Le défilement n'est repris que pour le même enfant et la même vue.
+        const scrollKey = index + "/" + this._view;
+        if (scrollKey === this._scrollKey) this._root.querySelectorAll("[data-scroll]").forEach((el) => {
+          scroll[el.getAttribute("data-scroll")] = el.scrollTop;
+        });
+        const active = this.shadowRoot.activeElement;
+        this._scrollKey = scrollKey;
+        const link = active && active.getAttribute("data-key");
+        const section = active && active.getAttribute("data-panel");
+        const focus = active && active.getAttribute("data-action")
+          ? '[data-action="' + active.getAttribute("data-action") + '"][data-value="' + active.getAttribute("data-value") + '"]'
+          : null;
+
+        this._root.style.setProperty("--accent", ACCENTS[index % ACCENTS.length]);
+        this._root.innerHTML = renderDashboard({
+          model, children, childIndex: index, view: this._view, period: this._period,
+        });
+        this._root.querySelectorAll("[data-scroll]").forEach((el) => {
+          el.scrollTop = scroll[el.getAttribute("data-scroll")] || 0;
+        });
+        this._layout();
+        let target = focus ? this._root.querySelector(focus) : null;
+        if (link) {
+          target = Array.prototype.find.call(this._root.querySelectorAll("a[data-key]"), (a) => a.getAttribute("data-key") === link);
+        }
+        if (section) target = this._root.querySelector('[data-panel="' + section + '"]');
+        // Sur TV, un premier focus est nécessaire pour que les flèches fonctionnent.
+        const tv = this._root.classList.contains("tv");
+        if (!target && tv && this.isConnected && !this._focused && document.activeElement === document.body) {
+          target = this._root.querySelector("nav button.on");
+        }
+        if (target) {
+          this._focused = true;
+          target.focus();
+        }
+      }
+
+      /* Choisit la mise en page selon la largeur réelle de la carte. */
+      _layout() {
+        const width = this.offsetWidth || window.innerWidth || 1024;
+        // Un mode TV demandé explicitement reste actif même avec la barre latérale.
+        const query = String((window.location && window.location.search) || "");
+        const forced = this._config.tv === true || /[?&]tv(=1)?(&|$)/.test(query);
+        const tv = this._isTv() && (forced || window.innerWidth >= 800);
+        const root = this._root;
+        const fit = tv && this._view === "home";
+        root.classList.toggle("tv", tv);
+        root.classList.toggle("narrow", tv && width < 900);
+        root.classList.toggle("fit", fit);
+        root.classList.toggle("wide", tv || width >= 1100);
+        root.classList.toggle("medium", !tv && width >= 700 && width < 1100);
+        root.classList.toggle("phone", !tv && width < 700);
+        root.style.fontSize = tv ? Math.max(12, Math.min(34, Math.min(width / 80, window.innerHeight / 45))) + "px" : "";
+        if (tv) {
+          const top = Math.max(0, this.getBoundingClientRect().top);
+          root.style.height = fit ? window.innerHeight - top + "px" : "";
+          root.style.minHeight = window.innerHeight - top + "px";
+        } else {
+          root.style.height = "";
+          root.style.minHeight = "";
+        }
+        root.querySelectorAll("[data-panel]").forEach((el) => {
+          if (tv) el.setAttribute("tabindex", "0");
+          else el.removeAttribute("tabindex");
+        });
+        if (fit) this._trim();
+      }
+
+      /* Sur TV : masque proprement ce qui dépasse et annonce le nombre restant. */
+      _trim() {
+        // Deux passes : le « + N autres » modifie la hauteur disponible.
+        this._trimPass();
+        this._trimPass();
+      }
+
+      _trimPass() {
+        this._root.querySelectorAll(".grid.home .list").forEach((list) => {
+          let more = list.parentNode.querySelector(".more");
+          if (!more) {
+            more = document.createElement("div");
+            more.className = "more";
+            list.parentNode.appendChild(more);
+          }
+          const items = Array.prototype.slice.call(list.children);
+          items.forEach((el) => (el.style.display = ""));
+          more.classList.remove("show");
+          if (list.scrollHeight <= list.clientHeight + 1) return;
+          more.classList.add("show");
+          let hidden = 0;
+          for (let i = items.length - 1; i > 0 && list.scrollHeight > list.clientHeight + 1; i--) {
+            if (/\b(lesson|hw|grade|meal)\b/.test(items[i].className)) hidden++;
+            items[i].style.display = "none";
+          }
+          for (let i = items.length - 1; i > 0; i--) {
+            if (items[i].style.display === "none") continue;
+            if (!/\b(sep|gap)\b/.test(items[i].className)) break;
+            items[i].style.display = "none";
+          }
+          more.textContent = hidden ? "+ " + plural(hidden, "autre") : "…";
+        });
+      }
+    }
+
+    registry.define(CARD_TAG, PronoteDashboardCard);
+  }
+
+  /* ───────────────────────── Stratégie ───────────────────────── */
+
+  function defineStrategy(registry) {
+    if (registry.get(STRATEGY_TAG)) return;
+
+    // Une classe neuve à chaque définition : HA peut remplacer le registre.
+    class PronoteDashboardStrategy extends HTMLElement {
+      static async generate(config) {
+        const card = { type: "custom:" + CARD_TAG };
+        const options = obj(config);
+        ["tv", "rotate", "child"].forEach((key) => {
+          if (options[key] !== undefined) card[key] = options[key];
+        });
+        return {
+          title: "Pronote",
+          views: [{ title: "Pronote", path: "pronote", icon: "mdi:school", type: "panel", cards: [card] }],
+        };
+      }
+    }
+
+    registry.define(STRATEGY_TAG, PronoteDashboardStrategy);
+  }
+
+  function register() {
+    try {
+      defineCard(window.customElements);
+      defineStrategy(window.customElements);
+    } catch (error) {
+      console.warn("Pronote Dashboard : enregistrement différé", error);
+    }
+  }
+
+  register();
+
+  /* Le frontend peut installer un registre « scoped » après le chargement de ce
+   * module : on se réenregistre dans le nouveau registre pendant 60 s. */
   let tries = 0;
   const interval = setInterval(() => {
-    defineIfMissing();
-    if (++tries >= 300) clearInterval(interval); // 30 s max
+    register();
+    if (++tries >= 600) clearInterval(interval);
   }, 100);
-})();
 
-window.customStrategies = window.customStrategies || [];
-window.customStrategies.push({
-  type: "pronote",
-  strategyType: "dashboard",
-  name: "Pronote Dashboard",
-  description: "Dashboard multi-enfants généré dynamiquement.",
-  documentationURL: "https://github.com/MX10-AC2N/ha-pronote-dashboard",
-});
+  window.customStrategies = window.customStrategies || [];
+  if (!window.customStrategies.some((s) => s.type === "pronote")) {
+    window.customStrategies.push({
+      type: "pronote",
+      strategyType: "dashboard",
+      name: "Pronote Dashboard",
+      description: "Dashboard scolaire multi-enfants.",
+      documentationURL: "https://github.com/MX10-AC2N/ha-pronote-dashboard",
+    });
+  }
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((c) => c.type === CARD_TAG)) {
+    window.customCards.push({
+      type: CARD_TAG,
+      name: "Pronote Dashboard",
+      description: "Tableau de bord scolaire (PC, mobile, TV).",
+    });
+  }
+
+  window.PronoteDashboard = { version: VERSION, buildModel, findConfig, renderDashboard };
+})();

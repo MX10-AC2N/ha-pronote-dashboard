@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pronote Dashboard : diagnostic de l'appareil</title>
+<style>
+body{font-family:sans-serif;font-size:20px;margin:24px;background:#111;color:#eee}
+li{margin:6px 0}.ok{color:#5ddc8f}.ko{color:#ff7b7b}code{word-break:break-all}
+</style>
+</head>
+<body>
+<h1>Diagnostic Pronote Dashboard</h1>
+<p>Navigateur : <code id="ua"></code></p>
+<ul id="out"></ul>
+<!-- Volontairement en ES5 : cette page doit s'afficher même sur un vieux navigateur. -->
+<script>
+var out = document.getElementById("out");
+function line(ok, text) {
+  var li = document.createElement("li");
+  li.className = ok ? "ok" : "ko";
+  li.appendChild(document.createTextNode((ok ? "OK - " : "ÉCHEC - ") + text));
+  out.appendChild(li);
+}
+function syntax(code) {
+  try { new Function(code); return true; } catch (e) { return false; }
+}
+document.getElementById("ua").appendChild(document.createTextNode(navigator.userAgent));
+line(syntax("class A {}; const f = async () => 1;"), "JavaScript moderne (ES2017)");
+line(!!window.customElements, "Éléments personnalisés (customElements)");
+line(!!document.body.attachShadow, "Shadow DOM");
+line(!!(window.CSS && CSS.supports && CSS.supports("display", "grid")), "Grille CSS");
+line(true, "Taille de la fenêtre : " + window.innerWidth + " x " + window.innerHeight);
+window.onerror = function (message) { line(false, "Erreur : " + message); };
+var script = document.createElement("script");
+script.src = "pronote-dashboard-strategy.js?diag=" + new Date().getTime();
+script.onload = function () {
+  var ok = !!(window.customElements && customElements.get("ll-strategy-dashboard-pronote"));
+  line(ok, "Stratégie Pronote " + (ok ? "enregistrée (version " + window.PronoteDashboard.version + ")" : "non enregistrée"));
+};
+script.onerror = function () { line(false, "Fichier de la stratégie inaccessible"); };
+document.body.appendChild(script);
+</script>
+</body>
+</html>

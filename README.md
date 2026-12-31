@@ -1,6 +1,6 @@
 # Pronote Dashboard for Home Assistant
 
-**v2.2.1** — Intégration HACS multi-enfants, **configuration 100 % depuis l’UI**, dashboard premium adaptatif généré par **stratégie Lovelace JS**.
+**v3.0.0** — Intégration HACS multi-enfants, **configuration 100 % depuis l’UI**, tableau de bord pour **PC, mobile et TV**, sans dépendance à button-card.
 
 [![HACS Validation](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/validate.yml)
 [![Lint](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml)
@@ -9,22 +9,40 @@
 ## Fonctionnalités
 
 - **Config flow + Options** : ajouter / modifier / supprimer des enfants depuis *Paramètres → Appareils & services → Pronote Dashboard*
-- **Sélecteur de capteur** : choisissez un capteur Pronote, le préfixe est détecté automatiquement
-- **Dashboard auto** : stratégie Lovelace JS (`custom:pronote`), **sans `configuration.yaml`**
-- **Onglets** par enfant en haut du tableau de bord (sélection persistée après redémarrage)
-- **Infos premium** :
-  - Mise en page éditoriale en tuiles adaptatives, avec hiérarchie visuelle renforcée
-  - Agenda unifié des cours, devoirs et évaluations de la semaine
-  - Synthèse du jour (cours restants, devoirs à rendre, évaluations et alertes)
-  - Emploi du temps (navigation multi-jours, cours annulés / en cours)
-  - Notes, moyennes par période et évolution par matière (comparaison avec la période précédente et la classe si disponible)
-  - **Devoirs** à faire / en retard
-  - Cantine
-  - Évaluations
-  - Vie scolaire détaillée (historique des absences, retards, motifs, justifications et **sanctions**)
-  - Informations & sondages
-  - État du serveur Pronote et date de la dernière synchronisation des données
-  - Bandeau : moyenne, **réveil** (`next_alarm`), prochain cours, devoirs restants, **messages non lus**
+- **Dashboard auto** : stratégie `custom:pronote` + carte `custom:pronote-dashboard-card`, **sans `configuration.yaml`**
+- **Six vues** : Accueil, Semaine, Devoirs, Notes, Vie scolaire, Messages
+- **Bandeau** : moyenne générale et évolution, prochain cours, devoirs, nouveautés, vie scolaire, réveil
+- **Emploi du temps** : cours en cours / annulés / contrôles, pauses, date de reprise pendant les vacances
+- **Notes** : dernières notes, moyennes par matière comparées à la classe et à la période précédente, compétences
+- **Vie scolaire** : absences, retards, sanctions, justificatifs
+- **Cantine, informations, messagerie**, état du serveur et heure de synchronisation
+- **Thème** : suit le thème clair ou sombre de Home Assistant
+
+## Mise en page et mode TV
+
+La carte s’adapte à sa largeur : une colonne sur téléphone, deux sur tablette, trois sur PC.
+
+Sur TV, l’accueil tient sur un écran sans défilement et alterne entre les enfants toutes les 30 s
+(2 minutes de pause après une action). La détection se fait par le navigateur ; elle peut être forcée
+en ajoutant `?tv=1` à l’adresse (`/pronote-dashboard?tv=1`), ou désactivée avec `?tv=0`.
+
+Options possibles dans la stratégie :
+
+```yaml
+strategy:
+  type: custom:pronote
+  tv: true        # force le mode TV
+  rotate: 45      # secondes entre deux enfants (0 = jamais)
+  child: robin    # n’afficher qu’un enfant (slug ou prénom)
+```
+
+À la télécommande, les flèches déplacent la sélection entre menus et panneaux, et **OK** valide.
+
+## Dépannage TV
+
+Si un appareil affiche *Timeout waiting for strategy element*, ouvrez **sur cet appareil**
+`http://<votre-home-assistant>:8123/pronote_dashboard/diagnostic.html` :
+la page indique la version du navigateur et ce qui échoue.
 
 ## Prérequis
 
@@ -36,18 +54,17 @@ Installez et configurez hass-pronote en premier, puis vérifiez que ses capteurs
 
 ### Dépendances
 
-1. [hass-pronote](https://github.com/delphiki/hass-pronote) — requis pour la connexion à Pronote et la fourniture des entités et données.
-2. [button-card](https://github.com/custom-cards/button-card) — carte Lovelace utilisée pour afficher le dashboard (HACS → Dashboard / Frontend).
+- [hass-pronote](https://github.com/delphiki/hass-pronote) — requis pour la connexion à Pronote et la fourniture des entités.
+- Home Assistant **2025.2** ou plus récent.
 
 ## Installation
 
 1. Installer et configurer [hass-pronote](https://github.com/delphiki/hass-pronote), puis vérifier que les capteurs de chaque enfant sont disponibles dans Home Assistant.
-2. Installer [button-card](https://github.com/custom-cards/button-card) depuis HACS.
-3. HACS → Dépôts personnalisés → URL de ce dépôt → **Integration**
-4. Télécharger **Pronote Dashboard** et redémarrer Home Assistant.
-5. *Paramètres → Appareils & services → Ajouter* → **Pronote Dashboard**
-6. Pour chaque enfant, sélectionner un capteur fourni par hass-pronote (par exemple `sensor.pronote_dupont_lea_grades`) et renseigner l’établissement si souhaité.
-7. **Redémarrer Home Assistant** pour que le tableau de bord **Pronote** apparaisse dans la barre latérale.
+2. HACS → Dépôts personnalisés → URL de ce dépôt → **Integration**
+3. Télécharger **Pronote Dashboard** et redémarrer Home Assistant.
+4. *Paramètres → Appareils & services → Ajouter* → **Pronote Dashboard**
+5. Pour chaque enfant, sélectionner un capteur fourni par hass-pronote (par exemple `sensor.pronote_dupont_lea_grades`) et renseigner l’établissement si souhaité.
+6. **Redémarrer Home Assistant** pour que le tableau de bord **Pronote** apparaisse dans la barre latérale.
 
 > ⚠️ La première création du dashboard nécessite un **redémarrage** pour que le panneau soit enregistré dans la sidebar (limitation Lovelace storage).
 
@@ -74,7 +91,7 @@ Attributs utiles du sensor de configuration :
 - `select_entity_id` / `config_entity_id` — IDs réels (renommage supporté)
 - `selected_slug`, `count`, `version`
 
-## Architecture (v2.1)
+## Architecture
 
 - **Source de vérité du dashboard** : `www/pronote-dashboard-strategy.js` (stratégie Lovelace)
 - Liste des enfants stockée dans **`entry.options`**
@@ -83,7 +100,6 @@ Attributs utiles du sensor de configuration :
 ## Crédits
 
 - [delphiki/hass-pronote](https://github.com/delphiki/hass-pronote)
-- [button-card](https://github.com/custom-cards/button-card)
 - Inspiré de [CABESTAN-NET/ha-pronote-dashboard](https://github.com/CABESTAN-NET/ha-pronote-dashboard)
 
 ## Licence
