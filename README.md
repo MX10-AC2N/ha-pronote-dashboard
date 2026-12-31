@@ -6,6 +6,34 @@
 [![Lint](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/lint.yml)
 [![Tests](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/test.yml/badge.svg)](https://github.com/MX10-AC2N/ha-pronote-dashboard/actions/workflows/test.yml)
 
+## Aperçu
+
+*Données fictives.*
+
+### TV
+
+<img src="https://raw.githubusercontent.com/MX10-AC2N/ha-pronote-dashboard/main/docs/images/tv-accueil.png" alt="Accueil en mode TV, thème sombre" width="100%">
+
+### PC
+
+<img src="https://raw.githubusercontent.com/MX10-AC2N/ha-pronote-dashboard/main/docs/images/pc-accueil.png" alt="Accueil sur PC, thème clair" width="100%">
+
+<details>
+<summary>Vues Semaine et Notes</summary>
+
+<img src="https://raw.githubusercontent.com/MX10-AC2N/ha-pronote-dashboard/main/docs/images/pc-semaine.png" alt="Vue Semaine" width="100%">
+
+<img src="https://raw.githubusercontent.com/MX10-AC2N/ha-pronote-dashboard/main/docs/images/pc-notes.png" alt="Vue Notes" width="100%">
+
+</details>
+
+### Mobile
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MX10-AC2N/ha-pronote-dashboard/main/docs/images/mobile-clair.png" alt="Accueil sur mobile, thème clair" width="45%">
+  <img src="https://raw.githubusercontent.com/MX10-AC2N/ha-pronote-dashboard/main/docs/images/mobile-sombre.png" alt="Accueil sur mobile, thème sombre" width="45%">
+</p>
+
 ## Fonctionnalités
 
 - **Config flow + Options** : ajouter / modifier / supprimer des enfants depuis *Paramètres → Appareils & services → Pronote Dashboard*
@@ -33,7 +61,7 @@ strategy:
   type: custom:pronote
   tv: true        # force le mode TV
   rotate: 45      # secondes entre deux enfants (0 = jamais)
-  child: robin    # n’afficher qu’un enfant (slug ou prénom)
+  child: lea      # n’afficher qu’un enfant (slug ou prénom)
 ```
 
 À la télécommande, les flèches déplacent la sélection entre menus et panneaux, et **OK** valide.
