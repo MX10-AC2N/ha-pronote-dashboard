@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -19,6 +20,7 @@ from .const import (
     CONF_SCHOOL,
     CONF_SLUG,
     DOMAIN,
+    SELECT_CHILD,
     SENSOR_CONFIG,
     VERSION,
 )
@@ -60,16 +62,10 @@ class PronoteConfigSensor(SensorEntity):
         return list(self._entry.data.get(CONF_CHILDREN, []))
 
     def _resolve_select_entity_id(self) -> str | None:
-        data = self.hass.data.get(DOMAIN, {})
-        eid = data.get("select_entity_id")
-        if eid and self.hass.states.get(eid) is not None:
-            return eid
-        for state in self.hass.states.async_all("select"):
-            if state.entity_id.endswith("_enfant") or state.entity_id.endswith(
-                ".pronote_dashboard_enfant"
-            ):
-                return state.entity_id
-        return data.get("select_entity_id")
+        """Retrouve le select par son unique_id (renommage pris en charge)."""
+        return er.async_get(self.hass).async_get_entity_id(
+            "select", DOMAIN, f"{self._entry.entry_id}_{SELECT_CHILD}"
+        )
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -115,20 +111,11 @@ class PronoteConfigSensor(SensorEntity):
         }
 
     async def async_added_to_hass(self) -> None:
-        self.hass.data.setdefault(DOMAIN, {})["config_entity_id"] = self.entity_id
-
         @callback
         def _refresh(*_args) -> None:
             self.async_write_ha_state()
 
+        # Les changements d'options rechargent l'entrée (voir __init__.py).
         self.async_on_remove(
             self.hass.bus.async_listen(f"{DOMAIN}_child_changed", _refresh)
-        )
-
-        @callback
-        def _entry_updated() -> None:
-            self.async_write_ha_state()
-
-        self.async_on_remove(
-            self._entry.add_update_listener(lambda _hass, _entry: _entry_updated())
         )
