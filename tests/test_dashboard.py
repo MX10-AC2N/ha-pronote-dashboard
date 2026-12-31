@@ -54,3 +54,17 @@ async def test_old_strategy_identifier_is_migrated(hass: HomeAssistant) -> None:
     storage.async_save.assert_awaited_once_with(
         {"strategy": {"type": "custom:pronote"}}
     )
+
+
+async def test_customised_dashboard_is_kept(hass: HomeAssistant) -> None:
+    """A dashboard the user took control of must not be overwritten on restart."""
+    storage = AsyncMock()
+    storage.async_load.return_value = {"views": [{"title": "Perso"}]}
+    lovelace = SimpleNamespace(dashboards={DASHBOARD_URL_PATH: storage})
+    item = {"url_path": DASHBOARD_URL_PATH}
+
+    await _async_set_strategy_config(hass, lovelace, item, object, False)
+    storage.async_save.assert_not_awaited()
+
+    await _async_set_strategy_config(hass, lovelace, item, object, False, True)
+    storage.async_save.assert_awaited_once_with({"strategy": {"type": STRATEGY_TYPE}})
