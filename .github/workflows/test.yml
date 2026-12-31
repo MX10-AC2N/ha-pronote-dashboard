@@ -31,5 +31,6 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: |
+          npx --yes acorn@8 --ecma2017 --silent custom_components/pronote_dashboard/www/pronote-dashboard-strategy.js
           node tests/check_dashboard_strategy.cjs
           pytest tests/ -v --tb=short
