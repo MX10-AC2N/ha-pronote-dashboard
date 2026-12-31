@@ -87,6 +87,4 @@ async def test_adding_a_child_reloads_the_entry(hass: HomeAssistant) -> None:
 )
 def test_prefix_from_any_sensor(suffix: str) -> None:
     """Le préfixe est correct même pour un enfant au nom en un seul mot."""
-    assert (
-        _prefix_from_entity(f"sensor.pronote_robin_{suffix}") == "sensor.pronote_robin_"
-    )
+    assert _prefix_from_entity(f"sensor.pronote_lea_{suffix}") == "sensor.pronote_lea_"
